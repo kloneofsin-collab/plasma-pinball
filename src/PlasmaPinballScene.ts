@@ -335,10 +335,10 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     // Inlane guide rails feeding flippers
     g.lineStyle(5, COLORS.cyan, 0.85);
-    g.lineBetween(72, 650, 72, 726);
-    g.lineBetween(72, 726, 150, 778);
-    g.lineBetween(420, 650, 420, 726);
-    g.lineBetween(420, 726, 342, 778);
+    g.lineBetween(66, 650, 66, 726);
+    g.lineBetween(66, 726, 150, 778);
+    g.lineBetween(426, 650, 426, 726);
+    g.lineBetween(426, 726, 342, 778);
 
     // Playfield header text
     this.add
@@ -504,14 +504,14 @@ export class PlasmaPinballScene extends Phaser.Scene {
     addSegment(332, 424, 210, 506, 8, "wall", 0.55);
 
     // 7. Inlane guide rails feeding flippers smoothly
-    addSegment(72, 650, 72, 726, 8, "wall", 0.45);
-    addSegment(72, 726, 150, 778, 8, "wall", 0.35);
-    addSegment(420, 650, 420, 726, 8, "wall", 0.45);
+    addSegment(66, 650, 66, 726, 8, "wall", 0.45);
+    addSegment(66, 726, 150, 778, 8, "wall", 0.35);
+    addSegment(426, 650, 426, 726, 8, "wall", 0.45);
     // Sloped caps (>= 20 deg) on the flat tops of the vertical inlane rails so a ball
     // can never balance on them; balls roll off outward into the side lanes.
-    addSegment(66, 657, 80, 650, 6, "wall", 0.45);
-    addSegment(412, 650, 426, 657, 6, "wall", 0.45);
-    addSegment(420, 726, 342, 778, 8, "wall", 0.35);
+    addSegment(60, 657, 74, 650, 6, "wall", 0.45);
+    addSegment(418, 650, 432, 657, 6, "wall", 0.45);
+    addSegment(426, 726, 342, 778, 8, "wall", 0.35);
 
     // NOTE: no posts in the side lanes. The former "outlane saver" posts at (48,656)/(444,656)
     // left only 13-18px gaps (< ball diameter 21px) to the side walls and inlane rails,
@@ -519,14 +519,14 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     // 8. Left & Right Slingshots (Voltage Surge x3 / Phase Shift x2)
     // Left slingshot triangle
-    addSegment(92, 622, 92, 710, 8, "wall", 0.5);
-    addSegment(92, 710, 144, 736, 8, "wall", 0.5);
-    addSegment(92, 622, 144, 736, 10, "slingshot_left", 1.15);
+    addSegment(106, 622, 106, 696, 8, "wall", 0.5);
+    addSegment(106, 696, 158, 722, 8, "wall", 0.5);
+    addSegment(106, 622, 158, 722, 10, "slingshot_left", 1.15);
 
     // Right slingshot triangle
-    addSegment(400, 622, 400, 710, 8, "wall", 0.5);
-    addSegment(400, 710, 348, 736, 8, "wall", 0.5);
-    addSegment(400, 622, 348, 736, 10, "slingshot_right", 1.15);
+    addSegment(386, 622, 386, 696, 8, "wall", 0.5);
+    addSegment(386, 696, 334, 722, 8, "wall", 0.5);
+    addSegment(386, 622, 334, 722, 10, "slingshot_right", 1.15);
 
     // 9. Pop Bumpers
     this.bumpers = POP_BUMPERS.map((def) => {
@@ -1927,14 +1927,14 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     // 10. Slingshots (Voltage Surge x3 & Phase Shift x2)
     g.fillStyle(COLORS.cyan, 0.16 + this.leftSlingFlash * 0.55);
-    g.fillTriangle(92, 622, 92, 710, 144, 736);
+    g.fillTriangle(106, 622, 106, 696, 158, 722);
     g.lineStyle(3, this.leftSlingFlash > 0.2 ? COLORS.white : COLORS.cyanBright, 0.95);
-    g.strokeTriangle(92, 622, 92, 710, 144, 736);
+    g.strokeTriangle(106, 622, 106, 696, 158, 722);
 
     g.fillStyle(COLORS.purple, 0.16 + this.rightSlingFlash * 0.55);
-    g.fillTriangle(400, 622, 400, 710, 348, 736);
+    g.fillTriangle(386, 622, 386, 696, 334, 722);
     g.lineStyle(3, this.rightSlingFlash > 0.2 ? COLORS.white : COLORS.purpleBright, 0.95);
-    g.strokeTriangle(400, 622, 400, 710, 348, 736);
+    g.strokeTriangle(386, 622, 386, 696, 334, 722);
 
     // 11. 14 Plasma Targets
     this.targets.forEach((t) => {
