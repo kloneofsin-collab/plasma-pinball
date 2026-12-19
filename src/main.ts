@@ -1,18 +1,18 @@
 import Phaser from "phaser";
 import { PlasmaPinballScene } from "./PlasmaPinballScene";
-import { GAME_HEIGHT, GAME_WIDTH } from "./tableConfig";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: "app",
-  width: GAME_WIDTH,
-  height: GAME_HEIGHT,
+  width: "100%",
+  height: "100%",
   backgroundColor: "#05060c",
   scale: {
-    mode: Phaser.Scale.FIT,
+    // Canvas always fills the full viewport; the scene camera frames the 540x960 cabinet.
+    mode: Phaser.Scale.RESIZE,
     autoCenter: Phaser.Scale.NO_CENTER,
-    width: GAME_WIDTH,
-    height: GAME_HEIGHT
+    width: "100%",
+    height: "100%"
   },
   physics: {
     default: "matter",

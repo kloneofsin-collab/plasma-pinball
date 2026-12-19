@@ -139,6 +139,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
   private keyLeft = false;
   private keyRight = false;
   private keyLaunch = false;
+  private fullscreenBtnText!: Phaser.GameObjects.Text;
+  private fullscreenRequestedOnce = false;
 
   constructor() {
     super("PlasmaPinballScene");
@@ -148,6 +150,9 @@ export class PlasmaPinballScene extends Phaser.Scene {
     createPlasmaTextures(this);
     this.loadHighScore();
     this.input.addPointer(3);
+
+    this.layoutCamera();
+    this.scale.on("resize", this.layoutCamera, this);
 
     this.drawCabinetBackground();
     this.buildTablePhysics();
@@ -189,6 +194,15 @@ export class PlasmaPinballScene extends Phaser.Scene {
   private drawCabinetBackground(): void {
     // Tiled dark carbon fiber base
     this.add.tileSprite(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, "carbon-tile").setDepth(0);
+    // Extended carbon-fiber + neon framing that fills any extra viewport area around the cabinet
+    this.add
+      .tileSprite(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 4000, GAME_HEIGHT + 4000, "carbon-tile")
+      .setDepth(-2);
+    const frame = this.add.graphics().setDepth(-1);
+    frame.lineStyle(3, COLORS.purple, 0.35);
+    frame.strokeRoundedRect(-10, -10, GAME_WIDTH + 20, GAME_HEIGHT + 20, 14);
+    frame.lineStyle(2, COLORS.cyan, 0.18);
+    frame.strokeRoundedRect(-22, -22, GAME_WIDTH + 44, GAME_HEIGHT + 44, 18);
 
     const g = this.add.graphics().setDepth(1);
 
@@ -735,6 +749,28 @@ export class PlasmaPinballScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(16);
 
+    // Fullscreen toggle beside the SFX button
+    const fsZone = this.add
+      .rectangle(458, 26, 40, 24, 0x1e1b4b, 0.85)
+      .setStrokeStyle(1, COLORS.purpleBright, 0.8)
+      .setDepth(15)
+      .setInteractive({ useHandCursor: true });
+    this.fullscreenBtnText = this.add
+      .text(458, 26, "\u26F6", {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "15px",
+        fontStyle: "bold",
+        color: "#c084fc"
+      })
+      .setOrigin(0.5)
+      .setDepth(16);
+    fsZone.on("pointerdown", () => {
+      this.audio.unlock();
+      this.toggleFullscreen();
+    });
+    document.addEventListener("fullscreenchange", () => this.refreshFullscreenButton());
+    document.addEventListener("webkitfullscreenchange", () => this.refreshFullscreenButton());
+
     muteZone.on("pointerdown", () => {
       this.audio.unlock();
       const muted = this.audio.toggleMute();
@@ -872,7 +908,7 @@ export class PlasmaPinballScene extends Phaser.Scene {
   private buildOverlays(): void {
     // Title Overlay
     this.titleOverlay = this.add.container(0, 0).setDepth(30);
-    const dim = this.add.rectangle(GAME_WIDTH / 2, 520, GAME_WIDTH, 690, 0x03040a, 0.72);
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 4000, GAME_HEIGHT + 4000, 0x03040a, 0.72);
     const card = this.add
       .rectangle(GAME_WIDTH / 2, 505, 390, 290, 0x0b0f22, 0.96)
       .setStrokeStyle(2, COLORS.purpleBright, 0.95);
@@ -935,7 +971,7 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     // Game Over Overlay
     this.gameOverOverlay = this.add.container(0, 0).setDepth(30).setVisible(false);
-    const goDim = this.add.rectangle(GAME_WIDTH / 2, 520, GAME_WIDTH, 690, 0x03040a, 0.78);
+    const goDim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 4000, GAME_HEIGHT + 4000, 0x03040a, 0.78);
     const goCard = this.add
       .rectangle(GAME_WIDTH / 2, 505, 380, 270, 0x0b0f22, 0.96)
       .setStrokeStyle(2, COLORS.cyanBright, 0.95);
@@ -1038,12 +1074,16 @@ export class PlasmaPinballScene extends Phaser.Scene {
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       this.audio.unlock();
       if (this.phase !== "playing") return;
-      // Ignore mute button area
-      if (pointer.x > 475 && pointer.y < 52) return;
+      // Convert canvas pixels to 540x960 cabinet (world) coordinates
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const px = wp.x;
+      const py = wp.y;
+      // Ignore SFX mute + fullscreen button area
+      if (px > 432 && px < 528 && py > 8 && py < 52) return;
 
-      // Center apron LAUNCH / NUDGE button (x: 188..352, y: 856..960) or shooter lane touch
-      const onCenterBtn = pointer.x >= 188 && pointer.x <= 352 && pointer.y >= 852;
-      const onShooterLane = pointer.x >= 472 && pointer.y >= 650 && pointer.y <= 860 && this.hasBallInShooter();
+      // Center apron LAUNCH / NUDGE button (x: 188..352, from y 852 to the bottom screen edge)
+      const onCenterBtn = px >= 188 && px <= 352 && py >= 852;
+      const onShooterLane = px >= 472 && py >= 650 && py <= 860 && this.hasBallInShooter();
 
       if (onCenterBtn || onShooterLane) {
         if (this.hasBallInShooter()) {
@@ -1056,8 +1096,9 @@ export class PlasmaPinballScene extends Phaser.Scene {
       }
 
       // Left half = Left Flipper, Right half = Right Flipper
-      if (pointer.y >= 172) {
-        if (pointer.x < GAME_WIDTH / 2) {
+      // Left/right flipper halves extend to the very bottom edge of the screen
+      if (py >= 172) {
+        if (px < GAME_WIDTH / 2) {
           this.leftPointerIds.add(pointer.id);
         } else {
           this.rightPointerIds.add(pointer.id);
@@ -1149,6 +1190,10 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
   private startNewGame(): void {
     this.audio.unlock();
+    if (!this.fullscreenRequestedOnce) {
+      this.fullscreenRequestedOnce = true;
+      this.enterFullscreen();
+    }
     this.phase = "playing";
     this.score = 0;
     this.ballNumber = 1;
@@ -1985,6 +2030,69 @@ export class PlasmaPinballScene extends Phaser.Scene {
     } else {
       this.hudLaunchBtnText.setText("TAP TO NUDGE");
     }
+  }
+
+  private layoutCamera(): void {
+    const cam = this.cameras.main;
+    const zoom = Math.min(this.scale.width / GAME_WIDTH, this.scale.height / GAME_HEIGHT);
+    cam.setZoom(zoom);
+    cam.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  }
+
+  private isFullscreen(): boolean {
+    const d = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(document.fullscreenElement || d.webkitFullscreenElement);
+  }
+
+  private enterFullscreen(): void {
+    if (this.isFullscreen()) return;
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+        mozRequestFullScreen?: () => Promise<void> | void;
+        msRequestFullscreen?: () => Promise<void> | void;
+      };
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+      if (req) {
+        const result = req.call(el) as Promise<void> | void;
+        if (result && typeof (result as Promise<void>).catch === "function") {
+          (result as Promise<void>).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Fullscreen not permitted (e.g. some WebViews) — the edge-to-edge layout still fills the screen.
+    }
+  }
+
+  private exitFullscreen(): void {
+    try {
+      const d = document as Document & {
+        webkitExitFullscreen?: () => Promise<void> | void;
+        mozCancelFullScreen?: () => Promise<void> | void;
+        msExitFullscreen?: () => Promise<void> | void;
+      };
+      const exit = document.exitFullscreen || d.webkitExitFullscreen || d.mozCancelFullScreen || d.msExitFullscreen;
+      if (exit && this.isFullscreen()) {
+        const result = exit.call(document) as Promise<void> | void;
+        if (result && typeof (result as Promise<void>).catch === "function") {
+          (result as Promise<void>).catch(() => undefined);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private toggleFullscreen(): void {
+    if (this.isFullscreen()) this.exitFullscreen();
+    else this.enterFullscreen();
+  }
+
+  private refreshFullscreenButton(): void {
+    if (!this.fullscreenBtnText) return;
+    const on = this.isFullscreen();
+    this.fullscreenBtnText.setColor(on ? "#38bdf8" : "#c084fc");
+    this.time.delayedCall(120, () => this.layoutCamera());
   }
 
   private exposeDebugHook(): void {
