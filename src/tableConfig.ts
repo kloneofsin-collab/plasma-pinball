@@ -51,9 +51,9 @@ export interface PopBumperDef {
 }
 
 export const POP_BUMPERS: PopBumperDef[] = [
-  { id: "bumper_1", x: 196, y: 288, radius: 20, color: COLORS.cyanBright, score: 15_000_000 },
-  { id: "bumper_2", x: 276, y: 268, radius: 20, color: COLORS.purpleBright, score: 20_000_000 },
-  { id: "bumper_3", x: 326, y: 326, radius: 20, color: COLORS.cyan, score: 15_000_000 }
+  { id: "bumper_1", x: 178, y: 307, radius: 17, color: COLORS.cyanBright, score: 15_000_000 },
+  { id: "bumper_2", x: 249, y: 276, radius: 17, color: COLORS.purpleBright, score: 20_000_000 },
+  { id: "bumper_3", x: 307, y: 327, radius: 17, color: COLORS.cyan, score: 15_000_000 }
 ];
 
 export interface TargetDef {

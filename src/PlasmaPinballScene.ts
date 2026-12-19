@@ -33,6 +33,8 @@ interface PinballEntity {
   sprite: Phaser.GameObjects.Image;
   inPlay: boolean;
   stuckTimer: number;
+  anchorX: number;
+  anchorY: number;
   wormholeTimer: number;
   wormholeCooldown: number;
   trailGfx: Phaser.GameObjects.Graphics;
@@ -434,7 +436,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
         isStatic: true,
         angle,
         restitution,
-        friction: 0.02,
+        friction: 0,
+        frictionStatic: 0,
         label,
         collisionFilter: {
           category,
@@ -474,13 +477,13 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     // 4. Hyper Loop inner divider rail
     addSegment(110, 305, 110, 466, 10, "wall", 0.55);
-    this.matter.add.circle(110, 305, 6, { isStatic: true, restitution: 0.7, label: "post" });
-    this.matter.add.circle(110, 466, 6, { isStatic: true, restitution: 0.7, label: "post" });
+    this.matter.add.circle(110, 305, 6, { isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, label: "post" });
+    this.matter.add.circle(110, 466, 6, { isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, label: "post" });
 
     // 5. Ion Strike inner divider rail
     addSegment(382, 300, 382, 446, 10, "wall", 0.55);
-    this.matter.add.circle(382, 300, 6, { isStatic: true, restitution: 0.7, label: "post" });
-    this.matter.add.circle(382, 446, 6, { isStatic: true, restitution: 0.7, label: "post" });
+    this.matter.add.circle(382, 300, 6, { isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, label: "post" });
+    this.matter.add.circle(382, 446, 6, { isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, label: "post" });
 
     // 6. Energy Cascade diagonal chute rails (open at both ends, 38px internal width)
     addSegment(310, 392, 188, 474, 8, "wall", 0.55);
@@ -490,11 +493,15 @@ export class PlasmaPinballScene extends Phaser.Scene {
     addSegment(72, 650, 72, 726, 8, "wall", 0.45);
     addSegment(72, 726, 150, 778, 8, "wall", 0.35);
     addSegment(420, 650, 420, 726, 8, "wall", 0.45);
+    // Sloped caps (>= 20 deg) on the flat tops of the vertical inlane rails so a ball
+    // can never balance on them; balls roll off outward into the side lanes.
+    addSegment(66, 657, 80, 650, 6, "wall", 0.45);
+    addSegment(412, 650, 426, 657, 6, "wall", 0.45);
     addSegment(420, 726, 342, 778, 8, "wall", 0.35);
 
-    // Outlane saver posts (adds fun bounce instead of cheap drains)
-    this.matter.add.circle(48, 656, 7, { isStatic: true, restitution: 0.85, label: "post" });
-    this.matter.add.circle(444, 656, 7, { isStatic: true, restitution: 0.85, label: "post" });
+    // NOTE: no posts in the side lanes. The former "outlane saver" posts at (48,656)/(444,656)
+    // left only 13-18px gaps (< ball diameter 21px) to the side walls and inlane rails,
+    // trapping every ball that rolled down behind the slingshots.
 
     // 8. Left & Right Slingshots (Voltage Surge x3 / Phase Shift x2)
     // Left slingshot triangle
@@ -512,6 +519,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
       const body = this.matter.add.circle(def.x, def.y, def.radius, {
         isStatic: true,
         restitution: 1.15,
+        friction: 0,
+        frictionStatic: 0,
         label: def.id,
         collisionFilter: { category: CAT_BUMPER, mask: CAT_BALL }
       });
@@ -524,6 +533,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
         isStatic: true,
         angle: Phaser.Math.DegToRad(def.angle),
         restitution: 0.85,
+        friction: 0,
+        frictionStatic: 0,
         label: `target_${def.id}`,
         collisionFilter: { category: CAT_TARGET, mask: CAT_BALL }
       });
@@ -550,7 +561,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
       angle: restRad,
       chamfer: { radius: cfg.thickness / 2 },
       restitution: 0.45,
-      friction: 0.06,
+      friction: 0,
+      frictionStatic: 0,
       label: side === "left" ? "flipper_left" : "flipper_right",
       collisionFilter: { category: CAT_FLIPPER, mask: CAT_BALL }
     });
@@ -1182,7 +1194,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
 
     const body = this.matter.add.circle(x, y, BALL_RADIUS, {
       restitution: 0.58,
-      friction: 0.004,
+      friction: 0,
+      frictionStatic: 0,
       frictionAir: 0.0012,
       density: 0.0045,
       label: `ball_${id}`,
@@ -1203,6 +1216,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
       sprite,
       inPlay,
       stuckTimer: 0,
+      anchorX: x,
+      anchorY: y,
       wormholeTimer: 0,
       wormholeCooldown: 0,
       trailGfx,
@@ -1248,11 +1263,21 @@ export class PlasmaPinballScene extends Phaser.Scene {
         const dx = ball.body.position.x - bumper.def.x;
         const dy = ball.body.position.y - bumper.def.y;
         const dist = Math.max(1, Math.hypot(dx, dy));
+        let nx = dx / dist;
+        let ny = dy / dist;
         const kick = 13.5;
-        this.matter.body.setVelocity(ball.body, {
-          x: (dx / dist) * kick,
-          y: (dy / dist) * kick
-        });
+        if (ny < -0.15) {
+          // Hit on the top/back of the bumper: never pop the ball straight back up
+          // into the space behind the bumper. Deflect it sideways and downward so it
+          // rolls off around the bumper and falls into the playfield.
+          const side = Math.abs(nx) > 0.08 ? Math.sign(nx) : ball.body.velocity.x >= 0 ? 1 : -1;
+          nx = nx * 0.35 + side * 0.8 * 0.65;
+          ny = ny * 0.35 + 0.6 * 0.65;
+          const n = Math.max(0.001, Math.hypot(nx, ny));
+          nx /= n;
+          ny /= n;
+        }
+        this.matter.body.setVelocity(ball.body, { x: nx * kick, y: ny * kick });
         this.addScore(bumper.def.score);
         this.bumpEnergy(1);
         this.reactorFlare = 1;
@@ -1649,19 +1674,26 @@ export class PlasmaPinballScene extends Phaser.Scene {
           }
         }
 
-        // Anti-stuck safeguard
+        // Anti-stuck safeguard: if an in-play ball barely moves (< 8px) for > 0.75s,
+        // or is nearly motionless for > 0.6s, kick it toward the playfield center and
+        // slightly downward. Balls resting on a flipper (cradled) are left alone.
         const speed = Math.hypot(b.body.velocity.x, b.body.velocity.y);
-        if (speed < 0.2) {
-          b.stuckTimer += dtSec;
-          if (b.stuckTimer > 1.8) {
-            b.stuckTimer = 0;
-            this.matter.body.setVelocity(b.body, {
-              x: (Math.random() - 0.5) * 4.5,
-              y: -4.2
-            });
-          }
-        } else {
+        const anchorDisp = Math.hypot(pos.x - b.anchorX, pos.y - b.anchorY);
+        if (anchorDisp > 8) {
+          b.anchorX = pos.x;
+          b.anchorY = pos.y;
           b.stuckTimer = 0;
+        } else {
+          b.stuckTimer += dtSec;
+        }
+        const slow = speed < 0.35;
+        const cradleZone = pos.y > 735 && pos.y < 830 && pos.x > 120 && pos.x < 372;
+        if (!cradleZone && (b.stuckTimer > 0.75 || (slow && b.stuckTimer > 0.6))) {
+          b.stuckTimer = 0;
+          b.anchorX = pos.x;
+          b.anchorY = pos.y;
+          const towardCenter = pos.x < PLAYFIELD.centerX ? 1 : -1;
+          this.matter.body.setVelocity(b.body, { x: towardCenter * 4.2, y: 3.2 });
         }
       }
 
