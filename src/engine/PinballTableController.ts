@@ -50,7 +50,8 @@ export class PinballTableController {
       onTargetHit: (id, x, y, color) => this.handleTargetHit(id, x, y, color),
       onZoneTrigger: (zone, ball) => this.handleZoneTrigger(zone, ball),
       onBallDrained: (_id, remaining) => this.handleBallDrained(remaining),
-      onLaunch: (power) => this.handleLaunch(power)
+      onLaunch: (power) => this.handleLaunch(power),
+      onRampRide: (ramp) => this.handleRampRide(ramp.side, ramp.label)
     });
 
     this.view = new Pinball3DRenderer(container, this.theme, this.physics);
@@ -80,7 +81,9 @@ export class PinballTableController {
           vx: b.body.velocity.x,
           vy: b.body.velocity.y,
           inPlayfield: b.inPlayfield,
-          trailLen: b.trail.length
+          trailLen: b.trail.length,
+          riding: Boolean(b.ride),
+          height: Number(b.height.toFixed(3))
         }))
       }),
       launchNow: (power = 0.85) => {
@@ -95,6 +98,13 @@ export class PinballTableController {
         this.ballSaveRemaining = 0;
         this.gameOver = false;
         this.physics.spawnBallInPlayfield(x, y, 0.25, 0.4);
+      },
+      shootRampTest: (side: "left" | "right") => {
+        this.physics.clearAllBalls();
+        this.ballSaveRemaining = 30;
+        this.gameOver = false;
+        const x = side === "left" ? 108 : 390;
+        this.physics.spawnBallInPlayfield(x, 724, 0, -17);
       },
       stepSim: (frames: number) => {
         const dt = 1 / 60;
@@ -173,6 +183,19 @@ export class PinballTableController {
     } else {
       this.setEvent("TARGET " + this.targetsHitSet.size + "/" + this.theme.targets.length);
     }
+    this.emitHud();
+  }
+
+  private rampLevels = { left: 1, right: 1 };
+
+  private handleRampRide(side: "left" | "right", label: string): void {
+    const level = this.rampLevels[side];
+    this.rampLevels[side] = Math.min(9, level + 1);
+    this.audio.zoneHit("ramp");
+    this.addScore(this.theme.scoreScale * 25 * level);
+    this.energyPct = Math.min(100, this.energyPct + 10);
+    this.view.addCameraShake(0.05);
+    this.setEvent(label + " LEVEL " + level + "!", 2.2);
     this.emitHud();
   }
 

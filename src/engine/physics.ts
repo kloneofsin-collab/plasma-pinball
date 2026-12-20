@@ -6,8 +6,11 @@ import {
   PLAYFIELD_BOUNDS
 } from "../tables/tableConfigs";
 import type { TableTheme, ZoneDef } from "../types";
+import { QUANTUM_RAMPS, RAMP_ENTRY_MIN_UP_SPEED, type QuantumRampDef } from "../tables/quantumRamps";
 
 const CAT_WALL = 0x0001;
+export const SHOOTER_DIVIDER_TOP_Y = 304;
+export const SHOOTER_EXIT_GUIDE_Y = 292;
 const CAT_BALL = 0x0002;
 const CAT_GATE = 0x0004;
 const CAT_FLIPPER = 0x0008;
@@ -18,13 +21,26 @@ export interface BallState {
   id: number;
   body: Matter.Body;
   inPlayfield: boolean;
-  trail: { x: number; y: number }[];
+  trail: { x: number; y: number; h?: number }[];
   lastCheckX: number;
   lastCheckY: number;
   stuckTimer: number;
   capturedUntil: number;
   captureX: number;
   captureY: number;
+  // Elevated 3D ramp ride (Quantum Pinball)
+  ride: RampRide | null;
+  rideCooldownUntil: number;
+  height: number; // height above deck in 3D units (0 = rolling on deck)
+  savedMask: number;
+}
+
+export interface RampRide {
+  ramp: QuantumRampDef;
+  dist: number;
+  speed: number; // playfield px per second along the spline
+  samples: { x: number; y: number; h: number; d: number }[];
+  total: number;
 }
 
 export interface PhysicsCallbacks {
@@ -34,6 +50,7 @@ export interface PhysicsCallbacks {
   onZoneTrigger: (zone: ZoneDef, ball: BallState) => void;
   onBallDrained: (ballId: number, remainingCount: number) => void;
   onLaunch: (power: number) => void;
+  onRampRide?: (ramp: QuantumRampDef, ball: BallState) => void;
 }
 
 export class PinballPhysics {
@@ -139,10 +156,16 @@ export class PinballPhysics {
     this.addSegmentWall(rightWallX, archCenterY, rightWallX, 854, 14, "wall_right", 0.35);
     this.addSegmentWall(dividerX, 846, rightWallX, 846, 16, "wall_shooter_floor", 0.25);
 
-    this.addSegmentWall(dividerX, 276, dividerX, 848, 12, "wall_divider", 0.38);
-    this.addSegmentWall(dividerX - 6, 276, dividerX + 5, 266, 9, "wall_divider_cap", 0.45);
+    // Divider top sits LOW (y=304) so the shooter-lane exit gap under the arch is >= 60px
+    // (>= 2.5x ball diameter). The old high divider top (y=276) + raised cap pinched the
+    // exit shut against the descending right end of the arch.
+    this.addSegmentWall(dividerX, SHOOTER_DIVIDER_TOP_Y, dividerX, 848, 12, "wall_divider", 0.38);
 
-    const gate = Matter.Bodies.rectangle(dividerX, 236, 10, 62, {
+    // Diagonal one-way gate: from the divider top up-left to just under the arch.
+    // Shooter balls ignore it on the way out; in-play balls are deflected away from the lane.
+    const gateLen = Math.hypot(dividerX - 456, SHOOTER_DIVIDER_TOP_Y - 222) + 4;
+    const gate = Matter.Bodies.rectangle((dividerX + 456) / 2, (SHOOTER_DIVIDER_TOP_Y + 222) / 2, gateLen, 7, {
+      angle: Math.atan2(222 - SHOOTER_DIVIDER_TOP_Y, 456 - dividerX),
       isStatic: true,
       label: "oneway_gate",
       friction: 0,
@@ -404,7 +427,11 @@ export class PinballPhysics {
       stuckTimer: 0,
       capturedUntil: 0,
       captureX: 0,
-      captureY: 0
+      captureY: 0,
+      ride: null,
+      rideCooldownUntil: 0,
+      height: 0,
+      savedMask: 0
     };
     this.balls.push(state);
     return state;
@@ -436,7 +463,11 @@ export class PinballPhysics {
       stuckTimer: 0,
       capturedUntil: 0,
       captureX: 0,
-      captureY: 0
+      captureY: 0,
+      ride: null,
+      rideCooldownUntil: 0,
+      height: 0,
+      savedMask: 0
     };
     this.balls.push(state);
     return state;
@@ -525,6 +556,86 @@ export class PinballPhysics {
     return { nextAngle, angVel: step };
   }
 
+
+  private static buildRampSamples(ramp: QuantumRampDef): { samples: { x: number; y: number; h: number; d: number }[]; total: number } {
+    // Catmull-Rom interpolation through the ramp control points
+    const pts = ramp.points;
+    const samples: { x: number; y: number; h: number; d: number }[] = [];
+    const cr = (a: number, b: number, c: number, d: number, t: number) =>
+      0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const steps = 10;
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        samples.push({
+          x: cr(p0.x, p1.x, p2.x, p3.x, t),
+          y: cr(p0.y, p1.y, p2.y, p3.y, t),
+          h: Math.max(0, cr(p0.h, p1.h, p2.h, p3.h, t)),
+          d: 0
+        });
+      }
+    }
+    const last = pts[pts.length - 1];
+    samples.push({ x: last.x, y: last.y, h: last.h, d: 0 });
+    let total = 0;
+    for (let i = 1; i < samples.length; i++) {
+      total += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
+      samples[i].d = total;
+    }
+    return { samples, total };
+  }
+
+  private rampSampleCache = new Map<string, { samples: { x: number; y: number; h: number; d: number }[]; total: number }>();
+
+  private startRampRide(b: BallState, ramp: QuantumRampDef): void {
+    let cached = this.rampSampleCache.get(ramp.id);
+    if (!cached) {
+      cached = PinballPhysics.buildRampSamples(ramp);
+      this.rampSampleCache.set(ramp.id, cached);
+    }
+    const speed = Math.min(330, Math.max(230, Math.abs(b.body.velocity.y) * 60 * 0.62));
+    b.savedMask = b.body.collisionFilter.mask ?? 0xffff;
+    b.body.collisionFilter.mask = 0; // glide overhead: ignore deck, bumpers, rails
+    b.ride = { ramp, dist: 0, speed, samples: cached.samples, total: cached.total };
+    const s0 = cached.samples[0];
+    Matter.Body.setPosition(b.body, { x: s0.x, y: s0.y });
+    Matter.Body.setVelocity(b.body, { x: 0, y: 0 });
+    b.trail = [];
+    this.callbacks.onRampRide?.(ramp, b);
+  }
+
+  private advanceRampRide(b: BallState, dtSec: number): void {
+    const ride = b.ride!;
+    ride.dist += ride.speed * dtSec;
+    if (ride.dist >= ride.total) {
+      b.ride = null;
+      b.height = 0;
+      b.body.collisionFilter.mask = b.savedMask;
+      b.rideCooldownUntil = this.simTime + 1.2;
+      Matter.Body.setPosition(b.body, { x: ride.ramp.exit.x, y: ride.ramp.exit.y });
+      Matter.Body.setVelocity(b.body, ride.ramp.exitVelocity);
+      b.stuckTimer = 0;
+      b.lastCheckX = ride.ramp.exit.x;
+      b.lastCheckY = ride.ramp.exit.y;
+      return;
+    }
+    const sm = ride.samples;
+    let i = 1;
+    while (i < sm.length - 1 && sm[i].d < ride.dist) i++;
+    const a = sm[i - 1];
+    const c = sm[i];
+    const f = c.d > a.d ? (ride.dist - a.d) / (c.d - a.d) : 0;
+    const x = a.x + (c.x - a.x) * f;
+    const y = a.y + (c.y - a.y) * f;
+    b.height = a.h + (c.h - a.h) * f;
+    Matter.Body.setPosition(b.body, { x, y });
+    Matter.Body.setVelocity(b.body, { x: 0, y: 0 });
+  }
+
   public stepFixed(dtSec: number): void {
     if (this.plungerCharging) {
       this.plungerPower = Math.min(1, this.plungerPower + dtSec * 1.15);
@@ -561,6 +672,7 @@ export class PinballPhysics {
       this.rightFlipperAngVel = rf.angVel;
 
       for (const b of this.balls) {
+        if (b.ride) continue;
         if (b.capturedUntil > 0) {
           if (this.simTime < b.capturedUntil) {
             const angle = this.simTime * 18;
@@ -578,7 +690,27 @@ export class PinballPhysics {
 
       Matter.Engine.update(this.engine, subMs);
 
+      // Advance elevated ramp rides and detect fast upward ramp-mouth entries (Quantum)
       for (const b of this.balls) {
+        if (b.ride) {
+          this.advanceRampRide(b, subDt);
+          continue;
+        }
+        if (this.theme.id === "quantum" && b.inPlayfield && b.capturedUntil === 0 && this.simTime > b.rideCooldownUntil) {
+          const v = b.body.velocity;
+          if (v.y < -RAMP_ENTRY_MIN_UP_SPEED && Math.abs(v.y) > Math.abs(v.x) * 0.55) {
+            for (const ramp of QUANTUM_RAMPS) {
+              if (Math.hypot(b.body.position.x - ramp.mouth.x, b.body.position.y - ramp.mouth.y) < ramp.mouthRadius) {
+                this.startRampRide(b, ramp);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      for (const b of this.balls) {
+        if (b.ride) continue;
         const pos = b.body.position;
         const vel = b.body.velocity;
 
@@ -588,7 +720,20 @@ export class PinballPhysics {
           Matter.Body.setVelocity(b.body, { x: vel.x * scale, y: vel.y * scale });
         }
 
-        if (!b.inPlayfield && pos.x < PLAYFIELD_BOUNDS.dividerX - BALL_RADIUS - 4) {
+        // Shooter-lane exit guide: the descending right end of the top arch can bounce a
+        // launched ball straight back down the lane. Once the launched ball reaches the top
+        // of the shooter lane, steer it UP-LEFT along the arch into the upper playfield.
+        if (
+          !b.inPlayfield &&
+          pos.x > PLAYFIELD_BOUNDS.dividerX - 2 &&
+          pos.y < SHOOTER_EXIT_GUIDE_Y &&
+          b.body.velocity.y < 2
+        ) {
+          const spd = Math.max(11, Math.hypot(b.body.velocity.x, b.body.velocity.y));
+          Matter.Body.setVelocity(b.body, { x: -spd * 0.8, y: -spd * 0.6 });
+        }
+
+        if (!b.inPlayfield && pos.x < PLAYFIELD_BOUNDS.dividerX - BALL_RADIUS - 12) {
           b.inPlayfield = true;
           b.body.collisionFilter.mask =
             CAT_WALL | CAT_BALL | CAT_GATE | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET;
@@ -616,12 +761,13 @@ export class PinballPhysics {
 
       const lastPt = b.trail[b.trail.length - 1];
       if (!lastPt || Math.hypot(pos.x - lastPt.x, pos.y - lastPt.y) > 2.2) {
-        b.trail.push({ x: pos.x, y: pos.y });
+        b.trail.push({ x: pos.x, y: pos.y, h: b.height });
         if (b.trail.length > 26) b.trail.shift();
       } else if (b.trail.length > 1) {
         b.trail.shift();
       }
 
+      if (b.ride) continue;
       if (b.inPlayfield && b.capturedUntil === 0) {
         b.stuckTimer += dtSec;
         if (b.stuckTimer >= 0.85) {

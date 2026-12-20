@@ -23,6 +23,8 @@ export class PinballArcadeApp {
   private fullscreenTried = false;
 
   // Multi-touch pointer tracking
+  private actionPointerActive = false;
+  private actionReleaseCleanup: (() => void) | null = null;
   private leftPointers = new Set<number>();
   private rightPointers = new Set<number>();
 
@@ -79,6 +81,9 @@ export class PinballArcadeApp {
   }
 
   private teardownCurrent(): void {
+    this.actionReleaseCleanup?.();
+    this.actionReleaseCleanup = null;
+    this.actionPointerActive = false;
     this.leftPointers.clear();
     this.rightPointers.clear();
     if (this.hubShowcase) {
@@ -305,6 +310,7 @@ export class PinballArcadeApp {
       e.stopPropagation();
       this.tryAutoFullscreen();
       this.activeTable?.startPlunger();
+      this.actionPointerActive = true;
       this.actionBtn?.classList.add("pressed");
     });
     const endAction = (e: PointerEvent) => {
@@ -315,10 +321,20 @@ export class PinballArcadeApp {
     };
     this.actionBtn?.addEventListener("pointerup", endAction);
     this.actionBtn?.addEventListener("pointercancel", endAction);
-    this.actionBtn?.addEventListener("pointerleave", () => {
+    // No pointerleave release: sliding the thumb slightly off the button keeps charging.
+    // Window-level release guarantees the plunger fires wherever the finger lifts.
+    const windowRelease = () => {
+      if (!this.actionPointerActive) return;
+      this.actionPointerActive = false;
       this.activeTable?.endPlunger();
       this.actionBtn?.classList.remove("pressed");
-    });
+    };
+    window.addEventListener("pointerup", windowRelease);
+    window.addEventListener("pointercancel", windowRelease);
+    this.actionReleaseCleanup = () => {
+      window.removeEventListener("pointerup", windowRelease);
+      window.removeEventListener("pointercancel", windowRelease);
+    };
 
     screen.querySelector("#btn-replay")?.addEventListener("click", () => {
       this.activeTable?.startNewGame();
