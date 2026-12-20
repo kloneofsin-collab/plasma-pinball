@@ -109,6 +109,7 @@ export class PinballTableController {
         const x = side === "left" ? 96 : 402;
         this.physics.spawnBallInPlayfield(x, 720, 0, -17);
       },
+      restitutionInfo: () => this.physics.getRestitutionInfo(),
       slingStats: () => ({ kicks: this.physics.slingshotKicks, backTouches: this.physics.slingshotBackTouches }),
       dropBallVel: (x: number, y: number, vx: number, vy: number) => {
         this.physics.clearAllBalls();
@@ -231,6 +232,12 @@ export class PinballTableController {
       this.multiplier = Math.min(8, this.multiplier + 1);
       this.physics.captureBallInWormhole(ball, zone.x, zone.y, 0.6);
       this.setEvent("WORMHOLE LOCK! " + this.multiplier + "X BOOST");
+    } else if (zone.kind === "core" && this.theme.id === "neon-gravity") {
+      // Neon Gravity hole: capture briefly, then fire the ball UP into the upper bumpers.
+      this.physics.captureBallForGravityEject(ball, zone.x, zone.y, 0.4);
+      this.audio.slingshotHit();
+      this.view.spawnSparks(zone.x, zone.y, zone.color, 28);
+      this.setEvent("GRAVITY EJECT!", 2.2);
     } else if (zone.kind === "zerog") {
       this.physics.activateZeroG(7.5);
       this.setEvent("ZERO-G FIELD ACTIVE!");

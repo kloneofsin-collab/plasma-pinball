@@ -28,7 +28,7 @@ export const FLIPPER_CONFIG = {
     pivotY: 782,
     length: 72,
     thickness: 16,
-    restDeg: 25,
+    restDeg: 27,
     activeDeg: -29
   },
   right: {
@@ -36,7 +36,7 @@ export const FLIPPER_CONFIG = {
     pivotY: 782,
     length: 72,
     thickness: 16,
-    restDeg: 155,
+    restDeg: 153,
     activeDeg: 209
   }
 };

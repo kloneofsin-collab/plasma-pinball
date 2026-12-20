@@ -12,6 +12,10 @@ const CAT_WALL = 0x0001;
 export const SHOOTER_DIVIDER_TOP_Y = 304;
 export const SHOOTER_EXIT_GUIDE_Y = 292;
 const CAT_BALL = 0x0002;
+// Heavy steel ball: low bounce on passive surfaces; active elements keep their own high restitution.
+const PASSIVE_RESTITUTION = 0.2;
+const BALL_RESTITUTION = 0.2;
+const BALL_DENSITY = 0.0075;
 const CAT_GATE = 0x0004;
 const CAT_FLIPPER = 0x0008;
 const CAT_BUMPER = 0x0010;
@@ -34,6 +38,9 @@ export interface BallState {
   gold: boolean; // Quantum multiball extras render as warm metallic gold
   height: number; // height above deck in 3D units (0 = rolling on deck)
   savedMask: number;
+  zoneIgnoreUntil: number;
+  ejectVy: number;
+  ejectVx: number;
 }
 
 export interface RampRide {
@@ -76,7 +83,7 @@ export class PinballPhysics {
   public plungerCharging = false;
   public plungerPower = 0;
 
-  private baseGravityY = 1.05;
+  private baseGravityY = 1.2;
   public zeroGUntil = 0;
   private simTime = 0;
   private zoneCooldowns = new Map<string, number>();
@@ -111,7 +118,7 @@ export class PinballPhysics {
     this.wireCollisions();
   }
 
-  private wallOpts(label: string, restitution = 0.42): Matter.IChamferableBodyDefinition {
+  private wallOpts(label: string, restitution = PASSIVE_RESTITUTION): Matter.IChamferableBodyDefinition {
     return {
       isStatic: true,
       label,
@@ -122,7 +129,7 @@ export class PinballPhysics {
     };
   }
 
-  private addSegmentWall(x1: number, y1: number, x2: number, y2: number, thickness: number, label: string, restitution = 0.42): Matter.Body {
+  private addSegmentWall(x1: number, y1: number, x2: number, y2: number, thickness: number, label: string, restitution = PASSIVE_RESTITUTION): Matter.Body {
     const dx = x2 - x1;
     const dy = y2 - y1;
     const len = Math.hypot(dx, dy);
@@ -151,17 +158,17 @@ export class PinballPhysics {
       });
     }
     for (let i = 0; i < pts.length - 1; i++) {
-      this.addSegmentWall(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 14, "wall_arch", 0.35);
+      this.addSegmentWall(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 14, "wall_arch", PASSIVE_RESTITUTION);
     }
 
-    this.addSegmentWall(leftWallX, archCenterY, leftWallX, 740, 14, "wall_left", 0.38);
-    this.addSegmentWall(rightWallX, archCenterY, rightWallX, 854, 14, "wall_right", 0.35);
-    this.addSegmentWall(dividerX, 846, rightWallX, 846, 16, "wall_shooter_floor", 0.25);
+    this.addSegmentWall(leftWallX, archCenterY, leftWallX, 740, 14, "wall_left", PASSIVE_RESTITUTION);
+    this.addSegmentWall(rightWallX, archCenterY, rightWallX, 854, 14, "wall_right", PASSIVE_RESTITUTION);
+    this.addSegmentWall(dividerX, 846, rightWallX, 846, 16, "wall_shooter_floor", PASSIVE_RESTITUTION);
 
     // Divider top sits LOW (y=304) so the shooter-lane exit gap under the arch is >= 60px
     // (>= 2.5x ball diameter). The old high divider top (y=276) + raised cap pinched the
     // exit shut against the descending right end of the arch.
-    this.addSegmentWall(dividerX, SHOOTER_DIVIDER_TOP_Y, dividerX, 848, 12, "wall_divider", 0.38);
+    this.addSegmentWall(dividerX, SHOOTER_DIVIDER_TOP_Y, dividerX, 848, 12, "wall_divider", PASSIVE_RESTITUTION);
 
     // Diagonal one-way gate: from the divider top up-left to just under the arch.
     // Shooter balls ignore it on the way out; in-play balls are deflected away from the lane.
@@ -172,13 +179,13 @@ export class PinballPhysics {
       label: "oneway_gate",
       friction: 0,
       frictionStatic: 0,
-      restitution: 0.45,
+      restitution: PASSIVE_RESTITUTION,
       collisionFilter: { category: CAT_GATE, mask: CAT_BALL }
     });
     Matter.Composite.add(this.world, gate);
 
-    this.addSegmentWall(leftWallX, 738, 158, 838, 14, "wall_apron_left", 0.32);
-    this.addSegmentWall(dividerX, 738, 340, 838, 14, "wall_apron_right", 0.32);
+    this.addSegmentWall(leftWallX, 738, 158, 838, 14, "wall_apron_left", PASSIVE_RESTITUTION);
+    this.addSegmentWall(dividerX, 738, 340, 838, 14, "wall_apron_right", PASSIVE_RESTITUTION);
   }
 
   private buildInlanesAndSlingshots(): void {
@@ -187,12 +194,14 @@ export class PinballPhysics {
     const leftInlane = [
       { x: 58, y: 630 },
       { x: 58, y: 698 },
-      { x: 152, y: 768 }
+      { x: 152, y: 768 },
+      { x: 160, y: 781 } // ends on the left flipper pivot: no seam pocket
     ];
     const rightInlane = [
       { x: 440, y: 630 },
       { x: 440, y: 698 },
-      { x: 346, y: 768 }
+      { x: 346, y: 768 },
+      { x: 338, y: 781 } // ends on the right flipper pivot: no seam pocket
     ];
     this.inlaneRails.push(
       { side: "left", points: leftInlane },
@@ -207,13 +216,12 @@ export class PinballPhysics {
           rail.points[i + 1].x,
           rail.points[i + 1].y,
           8,
-          "inlane_" + rail.side,
-          0.36
+          "inlane_" + rail.side, PASSIVE_RESTITUTION
         );
       }
       const top = rail.points[0];
       const capDir = rail.side === "left" ? 1 : -1;
-      this.addSegmentWall(top.x - 4 * capDir, top.y - 3, top.x + 5 * capDir, top.y + 4, 7, "inlane_cap_" + rail.side, 0.45);
+      this.addSegmentWall(top.x - 4 * capDir, top.y - 3, top.x + 5 * capDir, top.y + 4, 7, "inlane_cap_" + rail.side, PASSIVE_RESTITUTION);
     }
 
     // Slingshots tucked inward: outer back edge at x=122 (left) / 376 (right) leaves a
@@ -258,14 +266,13 @@ export class PinballPhysics {
           rail.points[i + 1].x,
           rail.points[i + 1].y,
           rail.thickness,
-          "rail_" + rail.id,
-          0.42
+          "rail_" + rail.id, PASSIVE_RESTITUTION
         );
       }
       if (rail.points.length >= 2) {
         const p0 = rail.points[0];
         const dir = p0.x < PLAYFIELD_BOUNDS.centerX ? 1 : -1;
-        this.addSegmentWall(p0.x - 4 * dir, p0.y - 4, p0.x + 6 * dir, p0.y + 4, 7, "rail_cap_" + rail.id, 0.45);
+        this.addSegmentWall(p0.x - 4 * dir, p0.y - 4, p0.x + 6 * dir, p0.y + 4, 7, "rail_cap_" + rail.id, PASSIVE_RESTITUTION);
       }
     }
   }
@@ -292,7 +299,7 @@ export class PinballPhysics {
         label: "target:" + t.id,
         friction: 0,
         frictionStatic: 0,
-        restitution: 0.72,
+        restitution: 0.3,
         collisionFilter: { category: CAT_TARGET, mask: CAT_BALL }
       });
       Matter.Composite.add(this.world, body);
@@ -312,7 +319,7 @@ export class PinballPhysics {
         label: "flipper_" + side,
         friction: 0,
         frictionStatic: 0,
-        restitution: 0.55,
+        restitution: PASSIVE_RESTITUTION,
         collisionFilter: { category: CAT_FLIPPER, mask: CAT_BALL }
       });
       Matter.Composite.add(this.world, body);
@@ -445,8 +452,8 @@ export class PinballPhysics {
         friction: 0,
         frictionStatic: 0,
         frictionAir: 0.0008,
-        restitution: 0.42,
-        density: 0.0045,
+        restitution: BALL_RESTITUTION,
+        density: BALL_DENSITY,
         collisionFilter: {
           category: CAT_BALL,
           mask: CAT_WALL | CAT_BALL | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET
@@ -469,7 +476,10 @@ export class PinballPhysics {
       rideCooldownUntil: 0,
       gold: false,
       height: 0,
-      savedMask: 0
+      savedMask: 0,
+      zoneIgnoreUntil: 0,
+      ejectVy: 0,
+      ejectVx: 0
     };
     this.balls.push(state);
     return state;
@@ -482,8 +492,8 @@ export class PinballPhysics {
       friction: 0,
       frictionStatic: 0,
       frictionAir: 0.0008,
-      restitution: 0.42,
-      density: 0.0045,
+      restitution: BALL_RESTITUTION,
+      density: BALL_DENSITY,
       collisionFilter: {
         category: CAT_BALL,
         mask: CAT_WALL | CAT_BALL | CAT_GATE | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET
@@ -506,7 +516,10 @@ export class PinballPhysics {
       rideCooldownUntil: 0,
       gold: false,
       height: 0,
-      savedMask: 0
+      savedMask: 0,
+      zoneIgnoreUntil: 0,
+      ejectVy: 0,
+      ejectVx: 0
     };
     state.gold = gold;
     this.balls.push(state);
@@ -535,7 +548,7 @@ export class PinballPhysics {
     this.plungerPower = 0;
     if (!shooterBall) return false;
 
-    const launchSpeed = 22.5 + power * 7.2;
+    const launchSpeed = 24.5 + power * 7.6;
     Matter.Body.setVelocity(shooterBall.body, {
       x: -0.35 + (Math.random() - 0.5) * 0.45,
       y: -launchSpeed
@@ -552,6 +565,24 @@ export class PinballPhysics {
         y: b.body.velocity.y - 2.6
       });
     }
+  }
+
+  /** Neon Gravity hole: hold the ball briefly, then fire it straight UP into the upper bumpers. */
+  public captureBallForGravityEject(ball: BallState, x: number, y: number, durationSec = 0.4): void {
+    ball.capturedUntil = this.simTime + durationSec;
+    ball.captureX = x;
+    ball.captureY = y;
+    const targets = this.theme.bumpers.filter((b) => b.y < y - 60);
+    const t = targets.length ? targets[Math.floor(Math.random() * targets.length)] : { x, y: y - 140 };
+    const climb = Math.max(40, y - t.y);
+    const tSec = climb / (23.5 * 60 * 0.72);
+    let vx = (t.x - x) / Math.max(0.12, tSec) / 60 + (Math.random() - 0.5) * 1.2;
+    vx = Math.max(-6, Math.min(6, vx));
+    ball.ejectVx = vx;
+    ball.ejectVy = -23.5;
+    ball.zoneIgnoreUntil = this.simTime + durationSec + 0.6;
+    Matter.Body.setPosition(ball.body, { x, y });
+    Matter.Body.setVelocity(ball.body, { x: 0, y: 0 });
   }
 
   public activateZeroG(durationSec: number): void {
@@ -724,7 +755,16 @@ export class PinballPhysics {
             Matter.Body.setVelocity(b.body, { x: 0, y: 0 });
           } else {
             b.capturedUntil = 0;
-            Matter.Body.setVelocity(b.body, { x: -13.5, y: 4.5 });
+            if (b.ejectVy !== 0) {
+              Matter.Body.setVelocity(b.body, { x: b.ejectVx, y: b.ejectVy });
+              b.ejectVy = 0;
+              b.ejectVx = 0;
+            } else {
+              Matter.Body.setVelocity(b.body, { x: -13.5, y: 4.5 });
+            }
+            b.stuckTimer = 0;
+            b.lastCheckX = b.body.position.x;
+            b.lastCheckY = b.body.position.y;
           }
         }
       }
@@ -783,7 +823,7 @@ export class PinballPhysics {
         if (b.inPlayfield && b.capturedUntil === 0) {
           for (const z of this.theme.zones) {
             const dist = Math.hypot(pos.x - z.x, pos.y - z.y);
-            if (dist < z.radius + BALL_RADIUS * 0.5) {
+            if (dist < z.radius + BALL_RADIUS * 0.5 && this.simTime >= b.zoneIgnoreUntil) {
               const key = z.id + ":" + b.id;
               const last = this.zoneCooldowns.get(key) ?? -10;
               if (this.simTime - last > 1.05) {
@@ -816,7 +856,14 @@ export class PinballPhysics {
           b.lastCheckX = pos.x;
           b.lastCheckY = pos.y;
           b.stuckTimer = 0;
-          if (moved < 13) {
+          const heldUp =
+            (this.leftFlipperPressed && this.nearFlipper(pos, FLIPPER_CONFIG.left, this.leftFlipperAngle)) ||
+            (this.rightFlipperPressed && this.nearFlipper(pos, FLIPPER_CONFIG.right, this.rightFlipperAngle));
+          if (moved < 13 && !heldUp) {
+            const nearSeam =
+              this.nearFlipper(pos, FLIPPER_CONFIG.left, this.leftFlipperAngle) ||
+              this.nearFlipper(pos, FLIPPER_CONFIG.right, this.rightFlipperAngle);
+            if (nearSeam) this.flipperUnsticks++;
             const towardCenter = pos.x < PLAYFIELD_BOUNDS.centerX ? 1 : -1;
             Matter.Body.setVelocity(b.body, {
               x: towardCenter * (4.8 + Math.random() * 2.2),
@@ -836,6 +883,23 @@ export class PinballPhysics {
       this.balls = this.balls.filter((x) => x.id !== d.id);
       this.callbacks.onBallDrained(d.id, this.balls.length);
     }
+  }
+
+  public flipperUnsticks = 0;
+
+  private nearFlipper(pos: { x: number; y: number }, cfg: typeof FLIPPER_CONFIG.left, angle: number): boolean {
+    const ax = cfg.pivotX;
+    const ay = cfg.pivotY;
+    const bx = ax + Math.cos(angle) * cfg.length;
+    const by = ay + Math.sin(angle) * cfg.length;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((pos.x - ax) * dx + (pos.y - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(pos.x - (ax + dx * t), pos.y - (ay + dy * t)) < cfg.thickness * 0.5 + BALL_RADIUS + 8;
+  }
+
+  public getRestitutionInfo(): { label: string; restitution: number }[] {
+    return Matter.Composite.allBodies(this.world).map((b) => ({ label: b.label, restitution: b.restitution }));
   }
 
   public dispose(): void {
