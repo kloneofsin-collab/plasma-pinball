@@ -9,7 +9,7 @@ import {
 import type { CameraMode, TableTheme } from "../types";
 import { createDeckTextures, DECK_MAX_Y, DECK_MIN_Y, DECK_SPAN_Y } from "./deckTextures";
 import { SHOOTER_DIVIDER_TOP_Y, type BallState, type PinballPhysics } from "./physics";
-import { QUANTUM_RAMPS } from "../tables/quantumRamps";
+import { QUANTUM_TUNNEL_POINTS } from "../tables/quantumRamps";
 
 const SCALE = 0.02;
 const CENTER_X = PLAYFIELD_WIDTH * 0.5;
@@ -26,6 +26,7 @@ interface BallVisual {
   light: THREE.PointLight;
   trailMesh: THREE.Mesh;
   trailGeo: THREE.BufferGeometry;
+  gold: boolean;
 }
 
 interface BumperVisual {
@@ -440,113 +441,95 @@ export class Pinball3DRenderer {
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xf5c542,
       emissive: 0xf5c542,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.3,
       metalness: 0.92,
       roughness: 0.22
     });
     const cyanRailMat = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       emissive: 0x00f0ff,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.9,
       metalness: 0.35,
       roughness: 0.18
     });
-    const bedMat = new THREE.MeshStandardMaterial({
-      color: 0x00f0ff,
+    // Clear translucent crystal glass tunnel
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbff6ff,
       emissive: 0x00d8ff,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.12,
       transparent: true,
-      opacity: 0.34,
-      metalness: 0.2,
-      roughness: 0.08,
+      opacity: 0.2,
+      metalness: 0.05,
+      roughness: 0.05,
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    const goldEdgeMat = new THREE.MeshStandardMaterial({
-      color: 0xf5c542,
-      emissive: 0xf5c542,
-      emissiveIntensity: 0.45,
-      metalness: 0.9,
-      roughness: 0.22
-    });
 
-    for (const ramp of QUANTUM_RAMPS) {
-      const pts = ramp.points;
-      const center = pts.map((p) => to3D(p.x, p.y, p.h));
-      const curve = new THREE.CatmullRomCurve3(center, false, "catmullrom", 0.5);
-      const N = 140;
-      const sampled = curve.getSpacedPoints(N);
+    const pts = QUANTUM_TUNNEL_POINTS;
+    const center = pts.map((p) => to3D(p.x, p.y, p.h));
+    const curve = new THREE.CatmullRomCurve3(center, false, "catmullrom", 0.5);
+    const N = 260;
+    const R = 0.36;
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, N, R, 18, false), glassMat));
 
-      // Per-sample horizontal perpendicular (in XZ plane)
-      const side = (i: number) => {
-        const a = sampled[Math.max(0, i - 1)];
-        const b = sampled[Math.min(sampled.length - 1, i + 1)];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const len = Math.hypot(dx, dz) || 1;
-        return { x: -dz / len, z: dx / len };
-      };
+    const sampled = curve.getSpacedPoints(N);
+    const side = (i: number) => {
+      const a = sampled[Math.max(0, i - 1)];
+      const b = sampled[Math.min(sampled.length - 1, i + 1)];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz) || 1;
+      return { x: -dz / len, z: dx / len };
+    };
 
-      // Translucent glass track bed
-      const halfW = 0.25;
-      const positions: number[] = [];
-      const indices: number[] = [];
-      for (let i = 0; i < sampled.length; i++) {
+    // Twin glowing cyan LED guide rails wrapped along the tunnel sides
+    for (const sgn of [-1, 1]) {
+      const railPts = sampled.map((c, i) => {
         const n = side(i);
-        const c = sampled[i];
-        positions.push(c.x + n.x * halfW, c.y, c.z + n.z * halfW);
-        positions.push(c.x - n.x * halfW, c.y, c.z - n.z * halfW);
-        if (i < sampled.length - 1) {
-          const a = i * 2;
-          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-        }
-      }
-      const bedGeo = new THREE.BufferGeometry();
-      bedGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      bedGeo.setIndex(indices);
-      bedGeo.computeVertexNormals();
-      this.scene.add(new THREE.Mesh(bedGeo, bedMat));
+        return new THREE.Vector3(c.x + n.x * (R + 0.015) * sgn, c.y, c.z + n.z * (R + 0.015) * sgn);
+      });
+      this.scene.add(
+        new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), N, 0.035, 8, false), cyanRailMat)
+      );
+    }
 
-      // Glowing cyan twin tubular side rails + thin gold outer trim
-      for (const sgn of [-1, 1]) {
-        const railPts = sampled.map((c, i) => {
-          const n = side(i);
-          return new THREE.Vector3(c.x + n.x * halfW * sgn, c.y + 0.09, c.z + n.z * halfW * sgn);
-        });
-        const railCurve = new THREE.CatmullRomCurve3(railPts);
-        this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, N, 0.045, 8, false), cyanRailMat));
-        const trimPts = sampled.map((c, i) => {
-          const n = side(i);
-          return new THREE.Vector3(c.x + n.x * (halfW + 0.05) * sgn, c.y - 0.01, c.z + n.z * (halfW + 0.05) * sgn);
-        });
-        this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trimPts), N, 0.022, 6, false), goldEdgeMat));
-      }
+    // Periodic metallic gold ring ribs + subtle gold support struts
+    const frames = curve.computeFrenetFrames(N, false);
+    for (let i = 4; i < N - 2; i += 11) {
+      const c = sampled[i];
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(R + 0.03, 0.028, 8, 28), goldMat);
+      const tangent = frames.tangents[i];
+      rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent.clone().normalize());
+      rib.position.copy(c);
+      this.scene.add(rib);
 
-      // Metallic gold support pillars rising from the deck to the elevated track
-      for (let i = 6; i < pts.length - 1; i += 3) {
-        const p = pts[i];
-        if (p.h < 0.25) continue;
-        const base = to3D(p.x, p.y, 0);
-        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, p.h, 10), goldMat);
-        pillar.position.set(base.x, p.h * 0.5, base.z);
+      if ((i - 4) % 33 === 0 && c.y > 0.45) {
+        const h = c.y - R * 0.8;
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.065, h, 10), goldMat);
+        pillar.position.set(c.x, h * 0.5, c.z);
         this.scene.add(pillar);
-        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 12), goldMat);
-        foot.position.set(base.x, 0.025, base.z);
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.05, 12), goldMat);
+        foot.position.set(c.x, 0.025, c.z);
         this.scene.add(foot);
       }
+    }
 
-      // Entrance ramp wedge (deck -> ramp foot) glow strip
-      const mouth = to3D(ramp.mouth.x, ramp.mouth.y, 0.02);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.03, 8, 28), cyanRailMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(mouth.x, 0.03, mouth.z);
+    // Gold mouth rings at both tunnel entrances
+    for (const idx of [0, 24]) {
+      const p = pts[idx];
+      const m = to3D(p.x, p.y, p.h);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(R + 0.05, 0.04, 8, 28), goldMat);
+      const t = idx === 0 ? curve.getTangent(0) : curve.getTangent(24 / (pts.length - 1));
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), t.clone().normalize());
+      ring.position.copy(m);
       this.scene.add(ring);
+    }
 
-      // Glowing entrance arrows on the deck leading up into the ramp mouth
-      const arrowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-      for (let k = 0; k < 3; k++) {
-        const ay = ramp.mouth.y + 34 + k * 30;
-        const a = to3D(ramp.mouth.x, ay, 0.02);
+    // Glowing entrance arrows on the deck leading up into each mouth
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+    for (const mx of [78, 420]) {
+      for (let k = 0; k < 2; k++) {
+        const a = to3D(mx, 700 + k * 30, 0.02);
         const shape = new THREE.Shape();
         shape.moveTo(0, -0.13);
         shape.lineTo(0.12, 0.08);
@@ -862,16 +845,16 @@ export class Pinball3DRenderer {
     }
   }
 
-  private createBallVisual(): BallVisual {
+  private createBallVisual(gold = false): BallVisual {
     // Sleek metallic chrome-steel pinball with subtle cool electric-blue glow (not blinding!)
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(BALL_R_3D, 28, 28),
       new THREE.MeshStandardMaterial({
-        color: 0xc2ddff,
-        metalness: 0.94,
-        roughness: 0.1,
-        emissive: new THREE.Color(0x2589ff),
-        emissiveIntensity: 0.38
+        color: gold ? 0xf5c542 : 0xc2ddff,
+        metalness: gold ? 0.92 : 0.94,
+        roughness: gold ? 0.16 : 0.1,
+        emissive: new THREE.Color(gold ? 0xd99a12 : 0x2589ff),
+        emissiveIntensity: gold ? 0.42 : 0.38
       })
     );
     this.scene.add(mesh);
@@ -879,9 +862,9 @@ export class Pinball3DRenderer {
     // Subtle soft outer blue halo sprite
     const haloMat = new THREE.SpriteMaterial({
       map: this.haloMap,
-      color: 0x60a5fa,
+      color: gold ? 0xf6c453 : 0x60a5fa,
       transparent: true,
-      opacity: 0.28,
+      opacity: gold ? 0.3 : 0.28,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
@@ -890,7 +873,7 @@ export class Pinball3DRenderer {
     this.scene.add(halo);
 
     // Gentle low-intensity blue PointLight that softly kisses nearby rails without washing out the deck
-    const light = new THREE.PointLight(0x38bdf8, 1.05, 3.1, 2.0);
+    const light = new THREE.PointLight(gold ? 0xf5c542 : 0x38bdf8, 1.05, 3.1, 2.0);
     this.scene.add(light);
 
     // Translucent smooth glowing blue comet/ribbon trail
@@ -925,7 +908,7 @@ export class Pinball3DRenderer {
     trailMesh.frustumCulled = false;
     this.scene.add(trailMesh);
 
-    return { mesh, halo, light, trailMesh, trailGeo };
+    return { mesh, halo, light, trailMesh, trailGeo, gold };
   }
 
   private updateBallTrail(vis: BallVisual, trail: { x: number; y: number; h?: number }[]): void {
@@ -965,9 +948,15 @@ export class Pinball3DRenderer {
 
       // Soft sapphire -> cyan-blue fade (subtle, not blown out)
       const fade = Math.pow(t, 1.45);
-      const r = (0.12 + 0.14 * t) * fade;
-      const g = (0.38 + 0.38 * t) * fade;
-      const b = (0.85 + 0.15 * t) * fade;
+      let r = (0.12 + 0.14 * t) * fade;
+      let g = (0.38 + 0.38 * t) * fade;
+      let b = (0.85 + 0.15 * t) * fade;
+      if (vis.gold) {
+        // Soft warm-gold trail for Quantum multiball extras
+        r = (0.85 + 0.15 * t) * fade;
+        g = (0.58 + 0.2 * t) * fade;
+        b = (0.12 + 0.12 * t) * fade;
+      }
       colAttr.setXYZ(vIdx, r, g, b);
       colAttr.setXYZ(vIdx + 1, r, g, b);
     }
@@ -1050,26 +1039,26 @@ export class Pinball3DRenderer {
     if (this.cameraMode === "high") {
       if (isPortrait) {
         return {
-          pos: new THREE.Vector3(0, 27.5, 7.6),
-          look: new THREE.Vector3(0, -0.2, 0.0)
+          pos: new THREE.Vector3(0, 31.5, 8.6),
+          look: new THREE.Vector3(0, 0.4, -0.9)
         };
       }
       return {
-        pos: new THREE.Vector3(0, 17.8, 5.4),
-        look: new THREE.Vector3(0, -0.2, 0.0)
+        pos: new THREE.Vector3(0, 19.6, 5.9),
+        look: new THREE.Vector3(0, 0.4, -0.8)
       };
     }
 
     // Default "3d" angled arcade perspective (Pinball FX style)
     if (isPortrait) {
       return {
-        pos: new THREE.Vector3(0, 22.8, 16.8),
-        look: new THREE.Vector3(0, 0.0, -0.35)
+        pos: new THREE.Vector3(0, 26.4, 19.4),
+        look: new THREE.Vector3(0, 0.6, -1.1)
       };
     }
     return {
-      pos: new THREE.Vector3(0, 14.2, 11.4),
-      look: new THREE.Vector3(0, 0.15, -0.55)
+      pos: new THREE.Vector3(0, 15.8, 12.7),
+      look: new THREE.Vector3(0, 0.5, -1.1)
     };
   }
 
@@ -1110,7 +1099,7 @@ export class Pinball3DRenderer {
       activeIds.add(b.id);
       let vis = this.ballVisuals.get(b.id);
       if (!vis) {
-        vis = this.createBallVisual();
+        vis = this.createBallVisual(Boolean(b.gold));
         this.ballVisuals.set(b.id, vis);
       }
       const p3 = to3D(b.body.position.x, b.body.position.y, BALL_R_3D + (b.height || 0));

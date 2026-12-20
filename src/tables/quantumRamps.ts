@@ -1,8 +1,8 @@
-// Quantum Pinball elevated 3D S-curve ramps: QUANTUM RAMP (left) & SUPERPOSITION LOOP (right).
-// Shared by physics (ramp ride) and the 3D renderer so the ball rides exactly on the visible track.
-// x/y are playfield units; h is height above the deck in 3D world units.
-// Each ramp: deck entrance lane -> climb up the outer S-curve -> crest at the top ->
-// elevated return lane -> exit chute dropping onto the flipper inlane.
+// Quantum Pinball: ONE continuous elevated glass S-curve tunnel loop.
+// Left mouth (PHASE SHIFT / QUANTUM RAMP) -> S-curve up the left side -> across the top arch
+// -> mirrored S-curve down the right side (SUPERPOSITION LOOP) -> right inlane exit.
+// The right mouth runs the same tunnel in reverse. Shared by physics and the 3D renderer.
+// x/y are playfield units; h is the tunnel centre height above the deck in 3D world units.
 
 export interface RampPoint {
   x: number;
@@ -21,55 +21,64 @@ export interface QuantumRampDef {
   points: RampPoint[];
 }
 
-const LEFT_POINTS: RampPoint[] = [
-  { x: 80, y: 600, h: 0.0 }, // entrance (fast upward shot engages here)
-  { x: 74, y: 552, h: 0.3 },
-  { x: 66, y: 500, h: 0.68 },
-  { x: 64, y: 446, h: 1.0 },
-  { x: 76, y: 392, h: 1.24 },
-  { x: 100, y: 344, h: 1.38 },
-  { x: 112, y: 296, h: 1.44 },
-  { x: 96, y: 252, h: 1.4 },
-  { x: 70, y: 236, h: 1.28 },
-  { x: 60, y: 262, h: 1.12 }, // crest hairpin at top-left
-  { x: 84, y: 292, h: 0.98 },
-  { x: 116, y: 330, h: 0.84 },
-  { x: 128, y: 382, h: 0.7 },
-  { x: 112, y: 436, h: 0.58 },
-  { x: 100, y: 500, h: 0.46 },
-  { x: 104, y: 566, h: 0.34 },
-  { x: 116, y: 626, h: 0.22 },
-  { x: 128, y: 684, h: 0.12 },
-  { x: 142, y: 728, h: 0.04 },
-  { x: 158, y: 758, h: 0.0 } // exit chute onto the left flipper inlane
+export const QUANTUM_TUNNEL_POINTS: RampPoint[] = [
+  { x: 78, y: 664, h: 0.3 }, // left mouth
+  { x: 70, y: 612, h: 0.62 },
+  { x: 60, y: 556, h: 0.95 },
+  { x: 58, y: 498, h: 1.2 },
+  { x: 70, y: 440, h: 1.38 },
+  { x: 96, y: 392, h: 1.48 },
+  { x: 112, y: 340, h: 1.52 },
+  { x: 98, y: 288, h: 1.54 },
+  { x: 76, y: 246, h: 1.56 },
+  { x: 96, y: 214, h: 1.58 },
+  { x: 146, y: 200, h: 1.6 }, // sweep across the top arch
+  { x: 200, y: 194, h: 1.6 },
+  { x: 249, y: 192, h: 1.6 },
+  { x: 298, y: 194, h: 1.6 },
+  { x: 352, y: 200, h: 1.6 },
+  { x: 402, y: 214, h: 1.58 },
+  { x: 422, y: 246, h: 1.56 },
+  { x: 400, y: 288, h: 1.54 },
+  { x: 386, y: 340, h: 1.52 },
+  { x: 402, y: 392, h: 1.48 },
+  { x: 428, y: 440, h: 1.38 },
+  { x: 440, y: 498, h: 1.2 },
+  { x: 438, y: 556, h: 0.95 },
+  { x: 428, y: 612, h: 0.62 },
+  { x: 420, y: 664, h: 0.3 }, // right mouth
+  { x: 404, y: 708, h: 0.08 },
+  { x: 372, y: 744, h: 0.0 } // right inlane exit
 ];
 
-function mirror(p: RampPoint): RampPoint {
-  return { x: 498 - p.x, y: p.y, h: p.h };
-}
+const LEFT_EXIT: RampPoint = { x: 126, y: 744, h: 0.0 };
 
 export const QUANTUM_RAMPS: QuantumRampDef[] = [
   {
     id: "quantum_ramp",
     side: "left",
-    label: "QUANTUM RAMP",
-    mouth: { x: 80, y: 600 },
-    mouthRadius: 28,
-    exit: { x: 158, y: 758 },
-    exitVelocity: { x: 1.4, y: 6.5 },
-    points: LEFT_POINTS
+    label: "QUANTUM TUNNEL",
+    mouth: { x: 78, y: 664 },
+    mouthRadius: 30,
+    exit: { x: 372, y: 744 },
+    exitVelocity: { x: -1.2, y: 6.5 },
+    points: QUANTUM_TUNNEL_POINTS
   },
   {
     id: "superposition_loop",
     side: "right",
-    label: "SUPERPOSITION LOOP",
-    mouth: { x: 498 - 80, y: 600 },
-    mouthRadius: 28,
-    exit: { x: 498 - 158, y: 758 },
-    exitVelocity: { x: -1.4, y: 6.5 },
-    points: LEFT_POINTS.map(mirror)
+    label: "SUPERPOSITION TUNNEL",
+    mouth: { x: 420, y: 664 },
+    mouthRadius: 30,
+    exit: { x: LEFT_EXIT.x, y: LEFT_EXIT.y },
+    exitVelocity: { x: 1.2, y: 6.5 },
+    // reverse: from right mouth back across the top and down the left side
+    points: [...QUANTUM_TUNNEL_POINTS.slice(0, 25)].reverse().concat([
+      { x: 94, y: 708, h: 0.08 },
+      LEFT_EXIT
+    ])
   }
 ];
 
-/** Minimum upward speed (vy < -5) required to engage a ramp ride. */
+/** Minimum upward speed (vy < -5) required to engage a tunnel ride. */
 export const RAMP_ENTRY_MIN_UP_SPEED = 5;

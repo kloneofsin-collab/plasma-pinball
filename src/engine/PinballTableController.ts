@@ -51,7 +51,8 @@ export class PinballTableController {
       onZoneTrigger: (zone, ball) => this.handleZoneTrigger(zone, ball),
       onBallDrained: (_id, remaining) => this.handleBallDrained(remaining),
       onLaunch: (power) => this.handleLaunch(power),
-      onRampRide: (ramp) => this.handleRampRide(ramp.side, ramp.label)
+      onRampRide: (ramp) => this.handleRampRide(ramp.side, ramp.label),
+      onRampComplete: (ramp) => this.handleRampComplete(ramp.label)
     });
 
     this.view = new Pinball3DRenderer(container, this.theme, this.physics);
@@ -83,6 +84,7 @@ export class PinballTableController {
           inPlayfield: b.inPlayfield,
           trailLen: b.trail.length,
           riding: Boolean(b.ride),
+          gold: Boolean(b.gold),
           height: Number(b.height.toFixed(3))
         }))
       }),
@@ -99,12 +101,24 @@ export class PinballTableController {
         this.gameOver = false;
         this.physics.spawnBallInPlayfield(x, y, 0.25, 0.4);
       },
+      triggerMultiballTest: () => this.triggerMultiball(),
       shootRampTest: (side: "left" | "right") => {
         this.physics.clearAllBalls();
         this.ballSaveRemaining = 30;
         this.gameOver = false;
-        const x = side === "left" ? 108 : 390;
-        this.physics.spawnBallInPlayfield(x, 724, 0, -17);
+        const x = side === "left" ? 96 : 402;
+        this.physics.spawnBallInPlayfield(x, 720, 0, -17);
+      },
+      slingStats: () => ({ kicks: this.physics.slingshotKicks, backTouches: this.physics.slingshotBackTouches }),
+      dropBallVel: (x: number, y: number, vx: number, vy: number) => {
+        this.physics.clearAllBalls();
+        this.ballSaveRemaining = 30;
+        this.gameOver = false;
+        this.physics.spawnBallInPlayfield(x, y, vx, vy);
+      },
+      flippers: (l: boolean, r: boolean) => {
+        this.physics.leftFlipperPressed = l;
+        this.physics.rightFlipperPressed = r;
       },
       stepSim: (frames: number) => {
         const dt = 1 / 60;
@@ -199,6 +213,13 @@ export class PinballTableController {
     this.emitHud();
   }
 
+  private handleRampComplete(label: string): void {
+    if (this.theme.id !== "quantum") return;
+    this.setEvent(label + " RUN COMPLETE! GOLD MULTIBALL!", 3.0);
+    this.triggerMultiball();
+    this.emitHud();
+  }
+
   private handleZoneTrigger(zone: ZoneDef, ball: BallState): void {
     this.audio.zoneHit(zone.kind);
     this.view.spawnSparks(zone.x, zone.y, zone.color, 16);
@@ -213,10 +234,17 @@ export class PinballTableController {
     } else if (zone.kind === "zerog") {
       this.physics.activateZeroG(7.5);
       this.setEvent("ZERO-G FIELD ACTIVE!");
+    } else if (zone.kind === "gate" && this.theme.id === "quantum") {
+      this.multiplier = Math.min(8, this.multiplier + 1);
+      this.setEvent("ENTANGLED GATE " + this.multiplier + "X! GOLD MULTIBALL!", 3.0);
+      this.triggerMultiball();
     } else if (zone.kind === "gate") {
       this.multiplier = Math.min(8, this.multiplier + 1);
       this.setEvent("ENTANGLED GATE " + this.multiplier + "X!");
-    } else if ((zone.kind === "core" || zone.kind === "collapse") && this.energyPct >= 75 && this.multiballCooldown <= 0) {
+    } else if (zone.kind === "collapse") {
+      this.setEvent("COLLAPSE WELL GOLD MULTIBALL!", 3.0);
+      this.triggerMultiball();
+    } else if (zone.kind === "core" && this.energyPct >= 75 && this.multiballCooldown <= 0) {
       this.energyPct = 20;
       this.setEvent(zone.label + " MULTIBALL!", 3.2);
       this.triggerMultiball();
@@ -227,16 +255,24 @@ export class PinballTableController {
   }
 
   private triggerMultiball(): void {
-    if (this.physics.balls.length >= 3) return;
+    const maxBalls = this.theme.id === "quantum" ? 4 : 3;
+    if (this.physics.balls.length >= maxBalls) return;
     this.multiballCooldown = 10;
     this.audio.multiball();
     this.view.addCameraShake(0.18);
     this.view.spawnSparks(PLAYFIELD_BOUNDS.centerX, 460, this.theme.secondaryColor, 26);
 
-    const toSpawn = Math.min(2, 3 - this.physics.balls.length);
+    const toSpawn = Math.min(maxBalls - 1, maxBalls - this.physics.balls.length);
+    const gold = this.theme.id === "quantum";
+    const vxs = [-6.5, 6.5, 0];
     for (let i = 0; i < toSpawn; i++) {
-      const vx = i === 0 ? -6.5 : 6.5;
-      this.physics.spawnBallInPlayfield(PLAYFIELD_BOUNDS.centerX + (i === 0 ? -18 : 18), 440, vx, -9.5);
+      this.physics.spawnBallInPlayfield(
+        PLAYFIELD_BOUNDS.centerX + (i === 0 ? -18 : i === 1 ? 18 : 0),
+        440 + (i === 2 ? -40 : 0),
+        vxs[i],
+        i === 2 ? -12 : -9.5,
+        gold
+      );
     }
   }
 

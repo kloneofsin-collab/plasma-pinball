@@ -24,7 +24,7 @@ export const PLAYFIELD_BOUNDS = {
 
 export const FLIPPER_CONFIG = {
   left: {
-    pivotX: 156,
+    pivotX: 160,
     pivotY: 782,
     length: 72,
     thickness: 16,
@@ -32,7 +32,7 @@ export const FLIPPER_CONFIG = {
     activeDeg: -29
   },
   right: {
-    pivotX: 342,
+    pivotX: 338,
     pivotY: 782,
     length: 72,
     thickness: 16,

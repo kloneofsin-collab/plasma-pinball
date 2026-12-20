@@ -31,6 +31,7 @@ export interface BallState {
   // Elevated 3D ramp ride (Quantum Pinball)
   ride: RampRide | null;
   rideCooldownUntil: number;
+  gold: boolean; // Quantum multiball extras render as warm metallic gold
   height: number; // height above deck in 3D units (0 = rolling on deck)
   savedMask: number;
 }
@@ -51,6 +52,7 @@ export interface PhysicsCallbacks {
   onBallDrained: (ballId: number, remainingCount: number) => void;
   onLaunch: (power: number) => void;
   onRampRide?: (ramp: QuantumRampDef, ball: BallState) => void;
+  onRampComplete?: (ramp: QuantumRampDef, ball: BallState) => void;
 }
 
 export class PinballPhysics {
@@ -180,15 +182,17 @@ export class PinballPhysics {
   }
 
   private buildInlanesAndSlingshots(): void {
+    // Inlane rails sit further out so the lane BEHIND each slingshot is >= 42px wide,
+    // and their lower ends feed straight onto the (moved-inward) flipper pivots.
     const leftInlane = [
-      { x: 64, y: 630 },
-      { x: 64, y: 696 },
-      { x: 148, y: 766 }
+      { x: 58, y: 630 },
+      { x: 58, y: 698 },
+      { x: 152, y: 768 }
     ];
     const rightInlane = [
-      { x: 434, y: 630 },
-      { x: 434, y: 696 },
-      { x: 350, y: 766 }
+      { x: 440, y: 630 },
+      { x: 440, y: 698 },
+      { x: 346, y: 768 }
     ];
     this.inlaneRails.push(
       { side: "left", points: leftInlane },
@@ -212,15 +216,17 @@ export class PinballPhysics {
       this.addSegmentWall(top.x - 4 * capDir, top.y - 3, top.x + 5 * capDir, top.y + 4, 7, "inlane_cap_" + rail.side, 0.45);
     }
 
+    // Slingshots tucked inward: outer back edge at x=122 (left) / 376 (right) leaves a
+    // wide, smooth channel behind each slingshot down into the inlane.
     const leftSling = [
-      { x: 112, y: 632 },
-      { x: 112, y: 706 },
-      { x: 162, y: 726 }
+      { x: 122, y: 626 },
+      { x: 122, y: 700 },
+      { x: 170, y: 722 }
     ];
     const rightSling = [
-      { x: 386, y: 632 },
-      { x: 386, y: 706 },
-      { x: 336, y: 726 }
+      { x: 376, y: 626 },
+      { x: 376, y: 700 },
+      { x: 328, y: 722 }
     ];
     this.slingshotPolygons.push(
       { side: "left", vertices: leftSling },
@@ -317,6 +323,33 @@ export class PinballPhysics {
     this.rightFlipperBody = createFlipper(FLIPPER_CONFIG.right, "right");
   }
 
+  public slingshotKicks = 0;
+  public slingshotBackTouches = 0;
+
+  private isInnerSlingshotFaceHit(
+    pair: Matter.Pair,
+    ballBody: Matter.Body,
+    sling: Matter.Body,
+    side: "left" | "right"
+  ): boolean {
+    // Collision normal axis; orient it so it points from the slingshot toward the ball.
+    const n = pair.collision.normal;
+    let nx = n.x;
+    let ny = n.y;
+    const dx = ballBody.position.x - sling.position.x;
+    const dy = ballBody.position.y - sling.position.y;
+    if (nx * dx + ny * dy < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    // Inner face normal points toward the center of the playfield and upward.
+    const towardCenter = side === "left" ? nx > 0.45 : nx < -0.45;
+    const inner = towardCenter && ny < 0.2;
+    if (inner) this.slingshotKicks++;
+    else this.slingshotBackTouches++;
+    return inner;
+  }
+
   private wireCollisions(): void {
     Matter.Events.on(this.engine, "collisionStart", (ev) => {
       for (const pair of ev.pairs) {
@@ -356,6 +389,10 @@ export class PinballPhysics {
         if (other.label === "slingshot_left" || other.label === "slingshot_right") {
           const side = other.label === "slingshot_left" ? "left" : "right";
           const dirX = side === "left" ? 1 : -1;
+          // Inner-face-only kick: only the diagonal playfield-facing face fires the slingshot.
+          // A ball falling BEHIND the slingshot (touching its outer back / bottom edges)
+          // must roll smoothly down into the inlane without being kicked.
+          if (!this.isInnerSlingshotFaceHit(pair, ballBody, other, side)) continue;
           Matter.Body.setVelocity(ballBody, {
             x: dirX * (11.5 + Math.random() * 1.5),
             y: -9.5 - Math.random() * 1.5
@@ -430,6 +467,7 @@ export class PinballPhysics {
       captureY: 0,
       ride: null,
       rideCooldownUntil: 0,
+      gold: false,
       height: 0,
       savedMask: 0
     };
@@ -437,7 +475,7 @@ export class PinballPhysics {
     return state;
   }
 
-  public spawnBallInPlayfield(x: number, y: number, vx = 0, vy = 0): BallState {
+  public spawnBallInPlayfield(x: number, y: number, vx = 0, vy = 0, gold = false): BallState {
     const id = this.nextBallId++;
     const body = Matter.Bodies.circle(x, y, BALL_RADIUS, {
       label: "ball:" + id,
@@ -466,9 +504,11 @@ export class PinballPhysics {
       captureY: 0,
       ride: null,
       rideCooldownUntil: 0,
+      gold: false,
       height: 0,
       savedMask: 0
     };
+    state.gold = gold;
     this.balls.push(state);
     return state;
   }
@@ -616,6 +656,7 @@ export class PinballPhysics {
       b.height = 0;
       b.body.collisionFilter.mask = b.savedMask;
       b.rideCooldownUntil = this.simTime + 1.2;
+      this.callbacks.onRampComplete?.(ride.ramp, b);
       Matter.Body.setPosition(b.body, { x: ride.ramp.exit.x, y: ride.ramp.exit.y });
       Matter.Body.setVelocity(b.body, ride.ramp.exitVelocity);
       b.stuckTimer = 0;
