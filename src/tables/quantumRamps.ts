@@ -1,7 +1,8 @@
-// Quantum Pinball: ONE continuous elevated glass S-curve tunnel loop.
-// Left mouth (PHASE SHIFT / QUANTUM RAMP) -> S-curve up the left side -> across the top arch
-// -> mirrored S-curve down the right side (SUPERPOSITION LOOP) -> right inlane exit.
-// The right mouth runs the same tunnel in reverse. Shared by physics and the 3D renderer.
+// Quantum Pinball: ONE continuous elevated glass S-curve tunnel.
+// SHORTENED left entrance (raised high on the left side, above the slingshots) -> S-curve up the
+// left side -> across the top arch -> mirrored S-curve down the right side -> right inlane exit.
+// The right mouth still runs the same tunnel in reverse and drops the ball out of the raised left mouth.
+// Shared by physics and the 3D renderer.
 // x/y are playfield units; h is the tunnel centre height above the deck in 3D world units.
 
 export interface RampPoint {
@@ -21,11 +22,12 @@ export interface QuantumRampDef {
   points: RampPoint[];
 }
 
+/** Index (in QUANTUM_TUNNEL_POINTS) of the right mouth where the right-side entry begins. */
+export const QUANTUM_RIGHT_MOUTH_INDEX = 22;
+
 export const QUANTUM_TUNNEL_POINTS: RampPoint[] = [
-  { x: 78, y: 664, h: 0.3 }, // left mouth
-  { x: 70, y: 612, h: 0.62 },
-  { x: 60, y: 556, h: 0.95 },
-  { x: 58, y: 498, h: 1.2 },
+  { x: 84, y: 512, h: 0.34 }, // SHORTENED left entrance mouth (raised, faces down toward the flippers)
+  { x: 70, y: 462, h: 1.05 },
   { x: 70, y: 440, h: 1.38 },
   { x: 96, y: 392, h: 1.48 },
   { x: 112, y: 340, h: 1.52 },
@@ -51,15 +53,15 @@ export const QUANTUM_TUNNEL_POINTS: RampPoint[] = [
   { x: 372, y: 744, h: 0.0 } // right inlane exit
 ];
 
-const LEFT_EXIT: RampPoint = { x: 126, y: 744, h: 0.0 };
+const LEFT_MOUTH = QUANTUM_TUNNEL_POINTS[0];
 
 export const QUANTUM_RAMPS: QuantumRampDef[] = [
   {
     id: "quantum_ramp",
     side: "left",
     label: "QUANTUM TUNNEL",
-    mouth: { x: 78, y: 664 },
-    mouthRadius: 30,
+    mouth: { x: LEFT_MOUTH.x, y: LEFT_MOUTH.y },
+    mouthRadius: 40,
     exit: { x: 372, y: 744 },
     exitVelocity: { x: -1.2, y: 6.5 },
     points: QUANTUM_TUNNEL_POINTS
@@ -70,13 +72,10 @@ export const QUANTUM_RAMPS: QuantumRampDef[] = [
     label: "SUPERPOSITION TUNNEL",
     mouth: { x: 420, y: 664 },
     mouthRadius: 30,
-    exit: { x: LEFT_EXIT.x, y: LEFT_EXIT.y },
-    exitVelocity: { x: 1.2, y: 6.5 },
-    // reverse: from right mouth back across the top and down the left side
-    points: [...QUANTUM_TUNNEL_POINTS.slice(0, 25)].reverse().concat([
-      { x: 94, y: 708, h: 0.08 },
-      LEFT_EXIT
-    ])
+    exit: { x: LEFT_MOUTH.x + 6, y: LEFT_MOUTH.y + 26 },
+    exitVelocity: { x: 0.8, y: 5.5 },
+    // reverse: from right mouth back across the top and out of the raised left mouth
+    points: QUANTUM_TUNNEL_POINTS.slice(0, 23).reverse()
   }
 ];
 

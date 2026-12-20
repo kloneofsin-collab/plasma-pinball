@@ -9,7 +9,7 @@ import {
 import type { CameraMode, TableTheme } from "../types";
 import { createCannabisLeafEmblemTexture, createDeckTextures, createOrangeDmdTexture, DECK_MAX_Y, DECK_MIN_Y, DECK_SPAN_Y } from "./deckTextures";
 import {  SHOOTER_DIVIDER_TOP_Y, type BallState, type PinballPhysics , CHILL_ENEMY_DEFS } from "./physics";
-import { QUANTUM_TUNNEL_POINTS } from "../tables/quantumRamps";
+import { QUANTUM_TUNNEL_POINTS, QUANTUM_RIGHT_MOUTH_INDEX } from "../tables/quantumRamps";
 
 const SCALE = 0.02;
 const CENTER_X = PLAYFIELD_WIDTH * 0.5;
@@ -526,7 +526,8 @@ export class Pinball3DRenderer {
     });
 
     const pts = QUANTUM_TUNNEL_POINTS;
-    const center = pts.map((p) => to3D(p.x, p.y, p.h));
+    // Tube centre sits at the ball centre height (ride height + ball radius) so the ball rides dead-centre.
+    const center = pts.map((p) => to3D(p.x, p.y, p.h + BALL_R_3D));
     const curve = new THREE.CatmullRomCurve3(center, false, "catmullrom", 0.5);
     const N = 260;
     const R = 0.36;
@@ -575,19 +576,75 @@ export class Pinball3DRenderer {
     }
 
     // Gold mouth rings at both tunnel entrances
-    for (const idx of [0, 24]) {
+    for (const idx of [0, QUANTUM_RIGHT_MOUTH_INDEX]) {
       const p = pts[idx];
-      const m = to3D(p.x, p.y, p.h);
+      const m = to3D(p.x, p.y, p.h + BALL_R_3D);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(R + 0.05, 0.04, 8, 28), goldMat);
-      const t = idx === 0 ? curve.getTangent(0) : curve.getTangent(24 / (pts.length - 1));
+      const t = idx === 0 ? curve.getTangent(0) : curve.getTangent(QUANTUM_RIGHT_MOUTH_INDEX / (pts.length - 1));
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), t.clone().normalize());
       ring.position.copy(m);
       this.scene.add(ring);
     }
 
+    // Wide glowing flared entrance funnel on the shortened (raised) left mouth, opening down toward the flippers
+    {
+      const t0 = curve.getTangent(0).clone().normalize(); // points up into the tunnel
+      const m0 = center[0].clone();
+      const flareMat = new THREE.MeshPhysicalMaterial({
+        color: 0xd8fbff, emissive: 0x00e5ff, emissiveIntensity: 0.35,
+        transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, roughness: 0.05
+      });
+      const flareLen = 0.62;
+      const funnel = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.02, R + 0.34, flareLen, 24, 1, true), flareMat);
+      funnel.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t0);
+      funnel.position.copy(m0).addScaledVector(t0, -flareLen * 0.5 + 0.02);
+      this.scene.add(funnel);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(R + 0.35, 0.06, 8, 36), goldMat);
+      lip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), t0);
+      lip.position.copy(m0).addScaledVector(t0, -flareLen + 0.02);
+      this.scene.add(lip);
+      const lipGlow = new THREE.Mesh(new THREE.TorusGeometry(R + 0.44, 0.028, 6, 36), cyanRailMat);
+      lipGlow.quaternion.copy(lip.quaternion);
+      lipGlow.position.copy(lip.position);
+      this.scene.add(lipGlow);
+      for (const off of [-1, 1]) {
+        const sideDir = new THREE.Vector3(-t0.z, 0, t0.x).normalize();
+        const base = lip.position.clone().addScaledVector(sideDir, off * (R + 0.34));
+        const h = Math.max(0.1, base.y);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, h, 8), goldMat);
+        post.position.set(base.x, h * 0.5, base.z);
+        this.scene.add(post);
+      }
+    }
+
     // Glowing entrance arrows on the deck leading up into each mouth
     const arrowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-    for (const mx of [78, 420]) {
+    {
+      const mx = pts[0].x + 10;
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.95, 32), new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide }));
+      pad.rotation.x = -Math.PI / 2;
+      const pc = to3D(mx, pts[0].y + 34, 0.015);
+      pad.position.set(pc.x, 0.015, pc.z);
+      this.scene.add(pad);
+      for (let k = 0; k < 3; k++) {
+        const a = to3D(mx + 14 + k * 12, pts[0].y + 62 + k * 40, 0.02);
+        const shape = new THREE.Shape();
+        shape.moveTo(0, -0.17);
+        shape.lineTo(0.16, 0.1);
+        shape.lineTo(0.05, 0.1);
+        shape.lineTo(0.05, 0.2);
+        shape.lineTo(-0.05, 0.2);
+        shape.lineTo(-0.05, 0.1);
+        shape.lineTo(-0.16, 0.1);
+        shape.closePath();
+        const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: 0xf5c542, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+        arrow.rotation.x = -Math.PI / 2;
+        arrow.rotation.z = 0.28; // angled up-left straight into the raised mouth
+        arrow.position.set(a.x, 0.02, a.z);
+        this.scene.add(arrow);
+      }
+    }
+    for (const mx of [420]) {
       for (let k = 0; k < 2; k++) {
         const a = to3D(mx, 700 + k * 30, 0.02);
         const shape = new THREE.Shape();
