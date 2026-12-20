@@ -88,6 +88,13 @@ export class Pinball3DRenderer {
   private cannonBeamCoreMesh: THREE.Mesh | null = null;
   private cannonFlash = 0;
   private cannonFlashCount = 0;
+  private cannonGroup: THREE.Group | null = null;
+  private cannonSightMesh: THREE.Mesh | null = null;
+  private cannonSweepYaw = 0;
+  private cannonLockYaw: number | null = null;
+  private cannonLockTimer = 0;
+  private cannonBeamLen = 1;
+  private lastCannonTarget: number | null = null;
   private enemyVisuals: {
     group: THREE.Group;
     coreMat: THREE.MeshStandardMaterial;
@@ -991,6 +998,7 @@ export class Pinball3DRenderer {
       const leafTarget = to3D(108, 506, 0.42);
       const cannonGroup = new THREE.Group();
       cannonGroup.position.copy(cannonPos);
+      this.cannonGroup = cannonGroup;
 
       const aimDir = new THREE.Vector3().subVectors(leafTarget, cannonPos);
       const aimLen = aimDir.length();
@@ -1048,7 +1056,8 @@ export class Pinball3DRenderer {
       cannonGroup.add(muzzle);
 
       // Pre-built Neon-Green Energy Beam spanning straight through all 3 enemies!
-      const beamLen = aimLen + 0.4;
+      const beamLen = 1;
+      this.cannonBeamLen = beamLen;
       const beamGeo = new THREE.CylinderGeometry(0.16, 0.1, beamLen, 14, 1, true);
       beamGeo.rotateX(Math.PI / 2);
       const beamMat = new THREE.MeshBasicMaterial({
@@ -1077,6 +1086,21 @@ export class Pinball3DRenderer {
       cannonGroup.add(this.cannonBeamCoreMesh);
 
       this.scene.add(cannonGroup);
+
+      // Subtle glowing neon-green targeting sightline that sweeps with the cannon
+      const sightGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 6, 1, true);
+      sightGeo.rotateX(Math.PI / 2);
+      this.cannonSightMesh = new THREE.Mesh(
+        sightGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x39ff14,
+          transparent: true,
+          opacity: 0.32,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      cannonGroup.add(this.cannonSightMesh);
 
       // 3. Center Cosmic Leaf pulsing ring at (249, 576)
       const leafRing = new THREE.Mesh(
@@ -1372,6 +1396,79 @@ export class Pinball3DRenderer {
     this.spawnSparks(112, 294, 0x22ff66, 22);
   }
 
+  private cannonYawTo(x: number, y: number): number {
+    if (!this.cannonGroup) return 0;
+    const t = to3D(x, y, 0.42);
+    return Math.atan2(t.x - this.cannonGroup.position.x, t.z - this.cannonGroup.position.z);
+  }
+
+  private cannonDistTo(x: number, y: number): number {
+    if (!this.cannonGroup) return 1;
+    const t = to3D(x, y, 0.42);
+    return Math.hypot(t.x - this.cannonGroup.position.x, t.z - this.cannonGroup.position.z);
+  }
+
+  /** Pick the living wall enemy whose aim angle is closest to the cannon's current sweep angle. */
+  public pickCannonTarget(alive: { idx: number; x: number; y: number }[]): number | null {
+    if (alive.length === 0) return null;
+    const cur = this.cannonGroup ? this.cannonGroup.rotation.y : 0;
+    let best = alive[0];
+    let bestD = Infinity;
+    for (const e of alive) {
+      const d = Math.abs(this.cannonYawTo(e.x, e.y) - cur);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best.idx;
+  }
+
+  /** Snap the rotating cannon onto the chosen wall enemy and fire the green beam into it. */
+  public fireCannonAt(hit: { idx: number; x: number; y: number } | null): void {
+    this.cannonFlash = 1.0;
+    this.cannonFlashCount++;
+    this.addCameraShake(0.16);
+    this.lastCannonTarget = hit ? hit.idx : null;
+    if (!hit || !this.cannonGroup) return;
+    this.cannonLockYaw = this.cannonYawTo(hit.x, hit.y);
+    this.cannonLockTimer = 0.75;
+    this.cannonGroup.rotation.set(0, this.cannonLockYaw, 0);
+    const len = Math.max(0.5, this.cannonDistTo(hit.x, hit.y) - 0.62);
+    for (const m of [this.cannonBeamMesh, this.cannonBeamCoreMesh]) {
+      if (!m) continue;
+      m.scale.z = len / this.cannonBeamLen;
+      m.position.z = 0.66 + len * 0.5;
+    }
+    this.spawnSparks(hit.x, hit.y, 0x22ff66, 26);
+    this.spawnSparks(hit.x, hit.y, 0xf5c542, 16);
+    const ev = this.enemyVisuals[hit.idx];
+    if (ev) {
+      ev.alive = false;
+      ev.group.visible = false;
+      ev.spawnScale = 0.01;
+    }
+  }
+
+  public celebrateWaveClear(): void {
+    this.addCameraShake(0.26);
+    for (const e of CHILL_ENEMY_DEFS) {
+      this.spawnSparks(e.x, e.y, 0xf5c542, 20);
+      this.spawnSparks(e.x + 30, e.y, 0x22ff66, 16);
+    }
+  }
+
+  public getCannonInfo(): { angle: number; target: number | null; locked: boolean; x: number; y: number } {
+    const g = this.cannonGroup;
+    return {
+      angle: g ? Number(g.rotation.y.toFixed(4)) : 0,
+      target: this.lastCannonTarget,
+      locked: this.cannonLockTimer > 0,
+      x: g ? Math.round(g.position.x / 0.02 + 270) : 0,
+      y: g ? Math.round(g.position.z / 0.02 + 535) : 0
+    };
+  }
+
   public triggerCosmicCannon(): void {
     this.cannonFlash = 1.0;
     this.cannonFlashCount++;
@@ -1588,6 +1685,33 @@ export class Pinball3DRenderer {
         );
         const sc = 0.65 + Math.sin(t * Math.PI) * 0.55;
         b.mesh.scale.setScalar(sc);
+      }
+    }
+    if (this.cannonGroup) {
+      if (this.cannonLockTimer > 0 && this.cannonLockYaw !== null) {
+        this.cannonLockTimer = Math.max(0, this.cannonLockTimer - dtSec);
+        this.cannonGroup.rotation.set(0, this.cannonLockYaw, 0);
+        if (this.cannonLockTimer === 0) this.cannonSweepYaw = this.cannonLockYaw;
+      } else {
+        const yaws = CHILL_ENEMY_DEFS.map((e) => this.cannonYawTo(e.x, e.y));
+        const lo = Math.min(...yaws) - 0.06;
+        const hi = Math.max(...yaws) + 0.06;
+        const mid = (lo + hi) * 0.5;
+        const amp = (hi - lo) * 0.5;
+        const sweep = mid + amp * Math.sin(this.elapsed * 1.35);
+        // ease from the locked angle back into the sweep
+        const k = Math.min(1, dtSec * 3.0);
+        this.cannonSweepYaw += (sweep - this.cannonSweepYaw) * k;
+        this.cannonGroup.rotation.set(0, this.cannonSweepYaw, 0);
+      }
+      if (this.cannonSightMesh) {
+        // extend the sightline to the left wall along the current aim
+        const dirX = Math.sin(this.cannonGroup.rotation.y);
+        const wallX = to3D(30, 0, 0).x;
+        const len = dirX < -0.05 ? Math.min(9, (wallX - this.cannonGroup.position.x) / dirX) : 6;
+        this.cannonSightMesh.scale.z = Math.max(0.5, len - 0.66);
+        this.cannonSightMesh.position.z = 0.66 + this.cannonSightMesh.scale.z * 0.5;
+        (this.cannonSightMesh.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.12 * Math.sin(this.elapsed * 5);
       }
     }
     if (this.cannonBeamMesh && this.cannonBeamCoreMesh) {

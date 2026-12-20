@@ -127,6 +127,8 @@ export class PinballTableController {
       },
       cannonFlashes: () => this.view.getCannonFlashCount(),
       fireLaserTest: () => this.fireCosmicLaser(),
+      cannonInfo: () => this.view.getCannonInfo(),
+      enemies: () => this.physics.enemies.map((e) => ({ idx: e.idx, x: e.x, y: e.y, alive: e.alive })),
       stepSim: (frames: number) => {
         const dt = 1 / 60;
         for (let i = 0; i < frames; i++) {
@@ -224,17 +226,30 @@ export class PinballTableController {
 
   private fireCosmicLaser(): void {
     if (this.theme.id !== "chillblazer") return;
-    this.view.triggerCosmicCannon();
-    const destroyed = this.physics.destroyAllEnemies();
-    this.audio.laserZapEnemies?.(destroyed.length || 3);
-    if (destroyed.length > 0) {
-      this.view.destroyEnemiesWithLaser(destroyed);
-      const bonus = this.theme.scoreScale * 50 * destroyed.length;
-      this.addScore(bonus);
-      this.enemyRespawnTimer = 2.8;
-      this.setEvent("LASER BLAST! " + destroyed.length + " ENEMIES DESTROYED! +" + (destroyed.length * 50) + "M", 2.8);
+    if (this.enemyRespawnTimer > 0) {
+      // Wave cleared: cannon keeps firing but waits for the next wave.
+      this.view.fireCannonAt(null);
+      this.emitHud();
+      return;
+    }
+    const target = this.view.pickCannonTarget(this.physics.enemies.filter((e) => e.alive));
+    if (target === null) {
+      this.view.fireCannonAt(null);
+      return;
+    }
+    const hit = this.physics.destroyEnemy(target);
+    this.audio.laserZapEnemies?.(1);
+    if (hit) this.view.fireCannonAt(hit);
+    this.addScore(this.theme.scoreScale * 50);
+    const remaining = this.physics.getAliveEnemyCount();
+    const destroyedCount = 3 - remaining;
+    if (remaining === 0) {
+      this.addScore(this.theme.scoreScale * 150);
+      this.enemyRespawnTimer = 2.5;
+      this.view.celebrateWaveClear();
+      this.setEvent("ALL 3 DESTROYED! +150M WAVE CLEAR!", 2.6);
     } else {
-      this.setEvent("COSMIC LASER BLAST!", 1.8);
+      this.setEvent("LASER HIT! " + destroyedCount + "/3 WALL ENEMY DESTROYED! +50M", 2.2);
     }
     this.emitHud();
   }

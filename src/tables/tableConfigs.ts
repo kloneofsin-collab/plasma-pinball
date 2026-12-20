@@ -383,7 +383,7 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
     id: "chillblazer",
     name: "CHILLBLAZER",
     subtitle: "COSMIC LEAF · KUSH MULTIBALL · CHILL",
-    tagline: "Glass Bong Multiball · Left Guard Rail · Laser vs 3 Enemies · Gold Targets",
+    tagline: "Glass Bong Multiball · Rotating Laser Cannon · 3 Left-Wall Enemies · Gold Targets",
     storageKey: "chillblazer_pinball_best_v1",
     badgeText: "LASER ARMED · 3 ENEMIES",
     primaryHex: "#22ff66",
@@ -407,14 +407,14 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
       { id: "cb_b6", x: 350, y: 424, radius: 18, color: 0x22d3ee, accent: 0xf5c542, score: 30_000_000, shape: "cone" }
     ],
     targets: [
-      { id: 1, x: 56, y: 424, angleDeg: 85, width: 30, height: 10, color: 0xf5c542 },
-      { id: 2, x: 56, y: 474, angleDeg: 85, width: 30, height: 10, color: 0xa855f7 },
-      { id: 3, x: 56, y: 524, angleDeg: 85, width: 30, height: 10, color: 0x22ff66 },
+      { id: 1, x: 140, y: 452, angleDeg: 0, width: 30, height: 10, color: 0xf5c542 },
+      { id: 2, x: 140, y: 506, angleDeg: 0, width: 30, height: 10, color: 0xa855f7 },
+      { id: 3, x: 140, y: 560, angleDeg: 0, width: 30, height: 10, color: 0x22ff66 },
       { id: 4, x: 448, y: 392, angleDeg: -85, width: 30, height: 10, color: 0xf5c542 },
       { id: 5, x: 448, y: 444, angleDeg: -85, width: 30, height: 10, color: 0x00f0ff },
       { id: 6, x: 448, y: 496, angleDeg: -85, width: 30, height: 10, color: 0xf5c542 },
       { id: 7, x: 446, y: 556, angleDeg: -75, width: 28, height: 10, color: 0xec4899 },
-      { id: 8, x: 108, y: 356, angleDeg: 45, width: 28, height: 10, color: 0x00f0ff }
+      { id: 8, x: 152, y: 330, angleDeg: 35, width: 28, height: 10, color: 0x00f0ff }
     ],
     rails: [
       {

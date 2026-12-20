@@ -53,10 +53,12 @@ export interface RampRide {
   total: number;
 }
 
+// ChillBlazer wall enemies mounted flush against the left guard rail / left wall,
+// spaced vertically (upper-left, mid-left, lower-mid-left) so the center stays open.
 export const CHILL_ENEMY_DEFS = [
-  { idx: 0, x: 306, y: 526, radius: 17 },
-  { idx: 1, x: 226, y: 518, radius: 17 },
-  { idx: 2, x: 146, y: 510, radius: 17 }
+  { idx: 0, x: 48, y: 380, radius: 15 },
+  { idx: 1, x: 56, y: 470, radius: 15 },
+  { idx: 2, x: 58, y: 568, radius: 15 }
 ] as const;
 
 export interface EnemyState {
@@ -352,6 +354,14 @@ export class PinballPhysics {
       }
     }
     return destroyed;
+  }
+
+  public destroyEnemy(idx: number): { idx: number; x: number; y: number } | null {
+    const e = this.enemies[idx];
+    if (!e || !e.alive) return null;
+    e.alive = false;
+    e.body.collisionFilter.mask = 0;
+    return { idx: e.idx, x: e.x, y: e.y };
   }
 
   public respawnAllEnemies(): void {

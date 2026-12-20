@@ -652,11 +652,9 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
     // Subtle glowing laser firing-line lane through the 3 enemy positions from the mid-right Cosmic Cannon
     drawNeonPath(
       [
-        { x: 410, y: 536 },
-        { x: 306, y: 526 },
-        { x: 226, y: 518 },
-        { x: 146, y: 510 },
-        { x: 96, y: 505 }
+        { x: 406, y: 536 },
+        { x: 300, y: 524 },
+        { x: 190, y: 512 }
       ],
       "#22ff66",
       4,
@@ -664,7 +662,7 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
     );
 
     // Crimson/orange danger rings under the 3 Enemy Drones
-    for (const [ex, ey] of [[306, 526], [226, 518], [146, 510]]) {
+    for (const [ex, ey] of [[48, 380], [56, 470], [58, 568]]) {
       const px = mapX(ex, w);
       const py = mapY(ey, h);
       for (const [target, alpha] of [[ctx, 0.85], [ectx, 0.7]] as const) {
