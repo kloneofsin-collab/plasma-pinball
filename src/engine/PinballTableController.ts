@@ -28,6 +28,7 @@ export class PinballTableController {
   private eventTimer = 0;
   private gameOver = false;
   private multiballCooldown = 0;
+  private enemyRespawnTimer = 0;
 
   private rafId = 0;
   private lastFrameMs = 0;
@@ -52,7 +53,8 @@ export class PinballTableController {
       onBallDrained: (_id, remaining) => this.handleBallDrained(remaining),
       onLaunch: (power) => this.handleLaunch(power),
       onRampRide: (ramp) => this.handleRampRide(ramp.side, ramp.label),
-      onRampComplete: (ramp) => this.handleRampComplete(ramp.label)
+      onRampComplete: (ramp) => this.handleRampComplete(ramp.label),
+      onEnemyHit: (idx, x, y) => this.handleEnemyHit(idx, x, y)
     });
 
     this.view = new Pinball3DRenderer(container, this.theme, this.physics);
@@ -75,6 +77,7 @@ export class PinballTableController {
         multiplier: this.multiplier,
         cameraMode: this.view.getCameraMode(),
         ballCount: this.physics.balls.length,
+        enemiesAlive: this.physics.getAliveEnemyCount(),
         balls: this.physics.balls.map((b) => ({
           id: b.id,
           x: b.body.position.x,
@@ -123,10 +126,12 @@ export class PinballTableController {
         this.physics.rightFlipperPressed = r;
       },
       cannonFlashes: () => this.view.getCannonFlashCount(),
+      fireLaserTest: () => this.fireCosmicLaser(),
       stepSim: (frames: number) => {
         const dt = 1 / 60;
         for (let i = 0; i < frames; i++) {
           this.physics.stepFixed(dt);
+          this.tickEnemyRespawn(dt);
         }
       }
     };
@@ -141,6 +146,9 @@ export class PinballTableController {
     this.energyPct = 20;
     this.gameOver = false;
     this.ballSaveRemaining = 0;
+    this.enemyRespawnTimer = 0;
+    this.physics.respawnAllEnemies();
+    this.view.respawnEnemies();
     this.physics.clearAllBalls();
     this.physics.spawnBallInShooter();
     this.setEvent("BALL 1 READY · HOLD LAUNCH");
@@ -197,10 +205,53 @@ export class PinballTableController {
       this.addScore(this.theme.scoreScale * 100);
       this.setEvent("ALL TARGETS! " + this.multiplier + "X MULTIBALL!", 3.2);
       this.triggerMultiball();
+    } else if (this.theme.id === "chillblazer" && this.targetsHitSet.size % 3 === 0) {
+      this.fireCosmicLaser();
     } else {
       this.setEvent("TARGET " + this.targetsHitSet.size + "/" + this.theme.targets.length);
     }
     this.emitHud();
+  }
+
+  private handleEnemyHit(idx: number, x: number, y: number): void {
+    this.audio.enemyHit?.(idx);
+    this.view.triggerEnemyHit(idx, x, y);
+    this.addScore(this.theme.scoreScale * 15);
+    this.energyPct = Math.min(100, this.energyPct + 8);
+    this.setEvent("ENEMY DRONE HIT! +15M", 1.5);
+    this.emitHud();
+  }
+
+  private fireCosmicLaser(): void {
+    if (this.theme.id !== "chillblazer") return;
+    this.view.triggerCosmicCannon();
+    const destroyed = this.physics.destroyAllEnemies();
+    this.audio.laserZapEnemies?.(destroyed.length || 3);
+    if (destroyed.length > 0) {
+      this.view.destroyEnemiesWithLaser(destroyed);
+      const bonus = this.theme.scoreScale * 50 * destroyed.length;
+      this.addScore(bonus);
+      this.enemyRespawnTimer = 2.8;
+      this.setEvent("LASER BLAST! " + destroyed.length + " ENEMIES DESTROYED! +" + (destroyed.length * 50) + "M", 2.8);
+    } else {
+      this.setEvent("COSMIC LASER BLAST!", 1.8);
+    }
+    this.emitHud();
+  }
+
+  private tickEnemyRespawn(dtSec: number): void {
+    if (this.enemyRespawnTimer > 0) {
+      this.enemyRespawnTimer -= dtSec;
+      if (this.enemyRespawnTimer <= 0) {
+        this.enemyRespawnTimer = 0;
+        this.physics.respawnAllEnemies();
+        this.view.respawnEnemies();
+        if (!this.gameOver) {
+          this.setEvent("NEW ENEMY WAVE! CHARGE LASER!", 2.0);
+          this.emitHud();
+        }
+      }
+    }
   }
 
   private rampLevels = { left: 1, right: 1 };
@@ -257,9 +308,11 @@ export class PinballTableController {
     } else if (zone.kind === "gate") {
       this.multiplier = Math.min(8, this.multiplier + 1);
       this.setEvent("ENTANGLED GATE " + this.multiplier + "X!");
+    } else if (zone.id === "cb_cannon_trigger") {
+      this.fireCosmicLaser();
     } else if (zone.kind === "bong") {
       this.view.triggerBongPulse();
-      this.view.triggerCosmicCannon();
+      this.fireCosmicLaser();
       this.setEvent("COSMIC KUSH MULTIBALL!", 3.2);
       this.triggerMultiball();
     } else if (zone.kind === "collapse") {
@@ -434,6 +487,7 @@ export class PinballTableController {
     if (this.multiballCooldown > 0) {
       this.multiballCooldown = Math.max(0, this.multiballCooldown - rawDt);
     }
+    this.tickEnemyRespawn(rawDt);
     if (this.eventTimer > 0) {
       this.eventTimer -= rawDt;
       if (this.eventTimer <= 0 && !this.gameOver) {

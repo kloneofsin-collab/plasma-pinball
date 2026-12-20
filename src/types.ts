@@ -58,6 +58,8 @@ export interface TableAudioAdapter {
   ballSave(): void;
   drain(): void;
   nudge(): void;
+  enemyHit?(idx: number): void;
+  laserZapEnemies?(count: number): void;
   dispose?(): void;
 }
 

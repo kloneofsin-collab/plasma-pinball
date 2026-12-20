@@ -1,7 +1,7 @@
 /**
  * ChillBlazer Web Audio synthesizer:
- * Psychedelic warm cosmic synth, bubbling bong-lock chime,
- * cosmic cannon beam whoosh, and crisp arcade flipper/bumper SFX.
+ * Lively arcade bumper bells, ascending synth target chimes, bubbling bong-lock chime,
+ * green laser zap + triple enemy explosion SFX, and punchy flipper/slingshot hits.
  */
 export class ChillBlazerAudio {
   private ctx: AudioContext | null = null;
@@ -14,7 +14,7 @@ export class ChillBlazerAudio {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.42;
+      this.master.gain.value = this.muted ? 0 : 0.44;
       this.master.connect(this.ctx.destination);
     }
     if (this.ctx.state === "suspended") {
@@ -25,7 +25,7 @@ export class ChillBlazerAudio {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.02);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.02);
     }
     return this.muted;
   }
@@ -51,7 +51,7 @@ export class ChillBlazerAudio {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
 
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(gainVal, now + Math.min(0.015, duration * 0.25));
+    g.gain.linearRampToValueAtTime(gainVal, now + Math.min(0.012, duration * 0.22));
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(g);
@@ -62,8 +62,8 @@ export class ChillBlazerAudio {
 
   public flipperUp(): void {
     this.unlock();
-    this.tone("triangle", 190, 440, 0.065, 0.34);
-    this.tone("sine", 95, 175, 0.05, 0.22);
+    this.tone("triangle", 200, 460, 0.065, 0.34);
+    this.tone("sine", 95, 185, 0.05, 0.24);
   }
 
   public flipperDown(): void {
@@ -72,34 +72,58 @@ export class ChillBlazerAudio {
 
   public bumperHit(idx: number): void {
     this.unlock();
-    // Warm psychedelic pentatonic notes
-    const scale = [330, 392, 440, 523.25, 659.25];
+    // Punchy arcade bell + cosmic synth harmonic
+    const scale = [349.23, 440, 523.25, 587.33, 659.25, 783.99];
     const base = scale[idx % scale.length];
-    this.tone("triangle", base * 1.15, base * 0.85, 0.14, 0.36);
-    this.tone("sine", base * 2, base * 1.5, 0.11, 0.18, 0.01);
+    this.tone("triangle", base * 1.25, base * 0.92, 0.14, 0.38);
+    this.tone("sine", base * 2, base * 1.96, 0.18, 0.22, 0.008);
+    this.tone("square", base * 0.5, base * 0.38, 0.06, 0.12);
   }
 
   public slingshotHit(): void {
     this.unlock();
-    this.tone("sawtooth", 260, 620, 0.085, 0.22);
-    this.tone("triangle", 520, 310, 0.09, 0.2, 0.015);
+    this.tone("sawtooth", 280, 680, 0.085, 0.24);
+    this.tone("triangle", 540, 320, 0.09, 0.22, 0.015);
   }
 
   public targetHit(count: number): void {
     this.unlock();
-    const root = 392 * Math.pow(1.12246, count % 6);
-    this.tone("triangle", root, root * 1.25, 0.14, 0.28);
-    this.tone("sine", root * 2, root * 2.5, 0.18, 0.14, 0.02);
+    // Crisp ascending musical chime per target hit
+    const notes = [440, 493.88, 554.37, 659.25, 739.99, 880, 987.77, 1108.73];
+    const root = notes[count % notes.length];
+    this.tone("triangle", root, root * 1.18, 0.14, 0.3);
+    this.tone("sine", root * 2, root * 2.25, 0.2, 0.18, 0.015);
+  }
+
+  public enemyHit(idx: number): void {
+    this.unlock();
+    // Crunchy metallic drone hit + descending zap
+    const base = 240 + idx * 45;
+    this.tone("sawtooth", base * 1.8, base * 0.65, 0.14, 0.28);
+    this.tone("square", base, base * 0.45, 0.11, 0.18, 0.02);
+  }
+
+  public laserZapEnemies(count: number): void {
+    this.unlock();
+    // Sweeping green laser beam discharge
+    this.tone("sawtooth", 1480, 220, 0.36, 0.3);
+    this.tone("sine", 140, 48, 0.42, 0.36);
+    this.tone("triangle", 980, 1760, 0.22, 0.2, 0.03);
+    // Rapid-fire explosion pops for each destroyed enemy
+    const n = Math.max(1, Math.min(3, count));
+    for (let i = 0; i < n; i++) {
+      const d = 0.07 + i * 0.085;
+      this.tone("sawtooth", 340 + i * 70, 58, 0.2, 0.28, d);
+      this.tone("triangle", 720 + i * 160, 1180 + i * 180, 0.16, 0.2, d + 0.02);
+    }
   }
 
   public bongLockChime(): void {
     this.unlock();
-    // Bubbling water pops + lush cosmic emerald chord
     const bubbles = [280, 340, 420, 510, 620];
     bubbles.forEach((f, i) => {
       this.tone("sine", f * 0.72, f * 1.38, 0.075, 0.24, i * 0.055);
     });
-    // Warm cosmic Maj9 shimmer
     const chord = [261.63, 329.63, 392.0, 493.88, 587.33];
     chord.forEach((f, i) => {
       this.tone("triangle", f, f * 1.01, 0.55, 0.15, 0.16 + i * 0.025);
@@ -107,17 +131,7 @@ export class ChillBlazerAudio {
   }
 
   public cannonBeam(): void {
-    this.unlock();
-    // Sweeping plasma cannon beam whoosh
-    this.tone("sawtooth", 760, 140, 0.34, 0.26);
-    this.tone("sine", 110, 55, 0.38, 0.35);
-    this.tone("triangle", 980, 1480, 0.22, 0.16, 0.04);
-  }
-
-  public cosmicRampWhoosh(): void {
-    this.unlock();
-    this.tone("sine", 240, 720, 0.28, 0.24);
-    this.tone("triangle", 480, 960, 0.24, 0.16, 0.05);
+    this.laserZapEnemies(3);
   }
 
   public plungerLaunch(power: number): void {
@@ -130,7 +144,7 @@ export class ChillBlazerAudio {
   public multiball(): void {
     this.unlock();
     this.bongLockChime();
-    this.cannonBeam();
+    this.laserZapEnemies(3);
   }
 
   public ballSave(): void {

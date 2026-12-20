@@ -53,6 +53,21 @@ export interface RampRide {
   total: number;
 }
 
+export const CHILL_ENEMY_DEFS = [
+  { idx: 0, x: 306, y: 526, radius: 17 },
+  { idx: 1, x: 226, y: 518, radius: 17 },
+  { idx: 2, x: 146, y: 510, radius: 17 }
+] as const;
+
+export interface EnemyState {
+  idx: number;
+  x: number;
+  y: number;
+  radius: number;
+  alive: boolean;
+  body: Matter.Body;
+}
+
 export interface PhysicsCallbacks {
   onBumperHit: (bumperId: string, index: number, x: number, y: number, color: number, score: number) => void;
   onSlingshotHit: (side: "left" | "right", x: number, y: number) => void;
@@ -62,6 +77,7 @@ export interface PhysicsCallbacks {
   onLaunch: (power: number) => void;
   onRampRide?: (ramp: QuantumRampDef, ball: BallState) => void;
   onRampComplete?: (ramp: QuantumRampDef, ball: BallState) => void;
+  onEnemyHit?: (idx: number, x: number, y: number) => void;
 }
 
 export class PinballPhysics {
@@ -94,6 +110,8 @@ export class PinballPhysics {
 
   public readonly slingshotPolygons: { side: "left" | "right"; vertices: { x: number; y: number }[] }[] = [];
   public readonly inlaneRails: { side: "left" | "right"; points: { x: number; y: number }[] }[] = [];
+  public readonly enemies: EnemyState[] = [];
+  private enemyCooldowns = new Map<number, number>();
 
   constructor(theme: TableTheme, callbacks: PhysicsCallbacks) {
     this.theme = theme;
@@ -116,6 +134,7 @@ export class PinballPhysics {
     this.buildThemeRails();
     this.buildBumpers();
     this.buildTargets();
+    this.buildEnemies();
     this.buildFlippers();
     this.wireCollisions();
   }
@@ -308,6 +327,46 @@ export class PinballPhysics {
     }
   }
 
+  private buildEnemies(): void {
+    if (this.theme.id !== "chillblazer") return;
+    for (const def of CHILL_ENEMY_DEFS) {
+      const body = Matter.Bodies.circle(def.x, def.y, def.radius, {
+        isStatic: true,
+        label: "enemy:" + def.idx,
+        restitution: 1.15,
+        friction: 0,
+        collisionFilter: { category: CAT_BUMPER, mask: CAT_BALL }
+      });
+      Matter.Composite.add(this.world, body);
+      this.enemies.push({ idx: def.idx, x: def.x, y: def.y, radius: def.radius, alive: true, body });
+    }
+  }
+
+  public destroyAllEnemies(): { idx: number; x: number; y: number }[] {
+    const destroyed: { idx: number; x: number; y: number }[] = [];
+    for (const e of this.enemies) {
+      if (e.alive) {
+        e.alive = false;
+        e.body.collisionFilter.mask = 0;
+        destroyed.push({ idx: e.idx, x: e.x, y: e.y });
+      }
+    }
+    return destroyed;
+  }
+
+  public respawnAllEnemies(): void {
+    for (const e of this.enemies) {
+      e.alive = true;
+      e.body.collisionFilter.mask = CAT_BALL;
+    }
+  }
+
+  public getAliveEnemyCount(): number {
+    let n = 0;
+    for (const e of this.enemies) if (e.alive) n++;
+    return n;
+  }
+
   private buildFlippers(): void {
     const createFlipper = (cfg: typeof FLIPPER_CONFIG.left, side: "left" | "right") => {
       const angle = (cfg.restDeg * Math.PI) / 180;
@@ -392,6 +451,26 @@ export class PinballPhysics {
               });
               this.callbacks.onBumperHit(bDef.id, idx, bDef.x, bDef.y, bDef.color, bDef.score);
             }
+          }
+        }
+
+        if (other.label.startsWith("enemy:")) {
+          const idx = parseInt(other.label.split(":")[1], 10);
+          const e = this.enemies[idx];
+          const last = this.enemyCooldowns.get(idx) ?? -1;
+          if (e && e.alive && this.simTime - last > 0.08) {
+            this.enemyCooldowns.set(idx, this.simTime);
+            let dx = ballBody.position.x - other.position.x;
+            let dy = ballBody.position.y - other.position.y;
+            const len = Math.hypot(dx, dy) || 1;
+            dx /= len;
+            dy /= len;
+            const kick = 12.2;
+            Matter.Body.setVelocity(ballBody, {
+              x: dx * kick + (Math.random() - 0.5) * 1.2,
+              y: dy * kick + 0.6
+            });
+            this.callbacks.onEnemyHit?.(idx, e.x, e.y);
           }
         }
 

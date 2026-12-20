@@ -8,9 +8,8 @@ import {
 } from "../tables/tableConfigs";
 import type { CameraMode, TableTheme } from "../types";
 import { createCannabisLeafEmblemTexture, createDeckTextures, createOrangeDmdTexture, DECK_MAX_Y, DECK_MIN_Y, DECK_SPAN_Y } from "./deckTextures";
-import { SHOOTER_DIVIDER_TOP_Y, type BallState, type PinballPhysics } from "./physics";
+import {  SHOOTER_DIVIDER_TOP_Y, type BallState, type PinballPhysics , CHILL_ENEMY_DEFS } from "./physics";
 import { QUANTUM_TUNNEL_POINTS } from "../tables/quantumRamps";
-import { CHILL_COSMIC_TUNNEL_POINTS } from "../tables/chillblazerRamps";
 
 const SCALE = 0.02;
 const CENTER_X = PLAYFIELD_WIDTH * 0.5;
@@ -89,6 +88,16 @@ export class Pinball3DRenderer {
   private cannonBeamCoreMesh: THREE.Mesh | null = null;
   private cannonFlash = 0;
   private cannonFlashCount = 0;
+  private enemyVisuals: {
+    group: THREE.Group;
+    coreMat: THREE.MeshStandardMaterial;
+    ring: THREE.Mesh;
+    alive: boolean;
+    hitFlash: number;
+    spawnScale: number;
+    baseY: number;
+    phase: number;
+  }[] = [];
   private sparks: SparkParticle[] = [];
   private sparkGeo = new THREE.SphereGeometry(0.055, 6, 6);
 
@@ -447,7 +456,6 @@ export class Pinball3DRenderer {
     });
 
     if (this.theme.id === "quantum") this.buildQuantumRamps();
-    if (this.theme.id === "chillblazer") this.buildChillBlazerRamps();
 
     for (const rail of this.theme.rails) {
       if ((this.theme.id === "quantum" || this.theme.id === "chillblazer") && rail.elevated) continue; // replaced by real 3D ramps
@@ -590,107 +598,6 @@ export class Pinball3DRenderer {
         this.scene.add(arrow);
       }
     }
-  }
-
-  /** ONE swirling purple-to-cyan elevated 3D glass S-curve tunnel for ChillBlazer. */
-  private buildChillBlazerRamps(): void {
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xf5c542,
-      emissive: 0xd99a12,
-      emissiveIntensity: 0.28,
-      metalness: 0.9,
-      roughness: 0.22
-    });
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdff8ff,
-      emissive: 0x7c3aed,
-      emissiveIntensity: 0.14,
-      transparent: true,
-      opacity: 0.22,
-      metalness: 0.05,
-      roughness: 0.06,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-
-    // Center tube at p.h + BALL_R_3D so the ball (rendered at BALL_R_3D + b.height) rides dead-center inside the glass tube!
-    const pts = CHILL_COSMIC_TUNNEL_POINTS;
-    const center = pts.map((p) => to3D(p.x, p.y, p.h + BALL_R_3D));
-    const curve = new THREE.CatmullRomCurve3(center, false, "catmullrom", 0.5);
-    const N = 200;
-    const R = 0.28;
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, N, R, 16, false), glassMat));
-
-    const sampled = curve.getSpacedPoints(N);
-    const side = (i: number) => {
-      const a = sampled[Math.max(0, i - 1)];
-      const b = sampled[Math.min(sampled.length - 1, i + 1)];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const len = Math.hypot(dx, dz) || 1;
-      return { x: -dz / len, z: dx / len };
-    };
-
-    // Twin LED edge rails with a purple (mouth) -> cyan (cannon) neon gradient
-    const purple = new THREE.Color(0xc026d3);
-    const cyan = new THREE.Color(0x00f0ff);
-    for (const sgn of [-1, 1]) {
-      const railPts = sampled.map((p, i) => {
-        const n = side(i);
-        return new THREE.Vector3(p.x + n.x * (R + 0.015) * sgn, p.y, p.z + n.z * (R + 0.015) * sgn);
-      });
-      const railCurve = new THREE.CatmullRomCurve3(railPts);
-      const railGeo = new THREE.TubeGeometry(railCurve, N, 0.036, 8, false);
-      const pos = railGeo.getAttribute("position");
-      const colors = new Float32Array(pos.count * 3);
-      const tmp = new THREE.Color();
-      const radial = 8 + 1;
-      for (let v = 0; v < pos.count; v++) {
-        const t = Math.min(1, Math.floor(v / radial) / N);
-        tmp.copy(purple).lerp(cyan, t);
-        colors[v * 3] = tmp.r;
-        colors[v * 3 + 1] = tmp.g;
-        colors[v * 3 + 2] = tmp.b;
-      }
-      railGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-      this.scene.add(
-        new THREE.Mesh(
-          railGeo,
-          new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
-        )
-      );
-    }
-
-    // Metallic gold ring ribs + support struts
-    const frames = curve.computeFrenetFrames(N, false);
-    for (let i = 4; i < N - 4; i += 16) {
-      const p = sampled[i];
-      const rib = new THREE.Mesh(new THREE.TorusGeometry(R + 0.025, 0.024, 8, 22), goldMat);
-      rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), frames.tangents[i].clone().normalize());
-      rib.position.copy(p);
-      this.scene.add(rib);
-
-      if ((i - 4) % 48 === 0 && p.y > 0.5) {
-        const h = p.y - R * 0.85;
-        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.058, h, 8), goldMat);
-        pillar.position.set(p.x, h * 0.5, p.z);
-        this.scene.add(pillar);
-      }
-    }
-
-    // Gold mouth ring at the tunnel entrance
-    const p0 = pts[0];
-    const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(R + 0.04, 0.035, 8, 24), goldMat);
-    mouthRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangent(0).normalize());
-    mouthRing.position.copy(to3D(p0.x, p0.y, p0.h + BALL_R_3D));
-    this.scene.add(mouthRing);
-
-    // Gold collar where the tunnel feeds into the Cosmic Cannon breech
-    const pe = pts[pts.length - 1];
-    const endRing = new THREE.Mesh(new THREE.TorusGeometry(R + 0.045, 0.04, 8, 24), goldMat);
-    endRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangent(1).normalize());
-    endRing.position.copy(to3D(pe.x, pe.y, pe.h + BALL_R_3D));
-    this.scene.add(endRing);
   }
 
   private buildBumpers(): void {
@@ -1079,9 +986,9 @@ export class Pinball3DRenderer {
 
       this.scene.add(bongGroup);
 
-      // 2. Central Metallic Cosmic Cannon (mid-right at 336, 536 aimed at center cannabis leaf 249, 504)
-      const cannonPos = to3D(336, 536, 0.42);
-      const leafTarget = to3D(249, 504, 0.35);
+      // 2. Central Metallic Cosmic Cannon (mid-right at 412, 536 aimed straight through the 3 Enemy Drones!)
+      const cannonPos = to3D(412, 536, 0.44);
+      const leafTarget = to3D(108, 506, 0.42);
       const cannonGroup = new THREE.Group();
       cannonGroup.position.copy(cannonPos);
 
@@ -1140,8 +1047,8 @@ export class Pinball3DRenderer {
       muzzle.position.z = 0.66;
       cannonGroup.add(muzzle);
 
-      // Pre-built Neon-Green Energy Beam (hidden until fired!)
-      const beamLen = aimLen + 1.4;
+      // Pre-built Neon-Green Energy Beam spanning straight through all 3 enemies!
+      const beamLen = aimLen + 0.4;
       const beamGeo = new THREE.CylinderGeometry(0.16, 0.1, beamLen, 14, 1, true);
       beamGeo.rotateX(Math.PI / 2);
       const beamMat = new THREE.MeshBasicMaterial({
@@ -1171,15 +1078,68 @@ export class Pinball3DRenderer {
 
       this.scene.add(cannonGroup);
 
-      // 3. Center Cosmic Leaf pulsing ring at (249, 504)
+      // 3. Center Cosmic Leaf pulsing ring at (249, 576)
       const leafRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.68, 0.042, 10, 32),
+        new THREE.TorusGeometry(0.62, 0.04, 10, 32),
         new THREE.MeshStandardMaterial({ color: 0x22ff66, emissive: 0x39ff14, emissiveIntensity: 0.78 })
       );
-      leafRing.position.copy(to3D(249, 504, 0.05));
+      leafRing.position.copy(to3D(249, 576, 0.05));
       leafRing.rotation.x = Math.PI / 2;
       this.scene.add(leafRing);
       this.animatedSpinners.push({ obj: leafRing, sx: 0, sy: 0, sz: 1.3 });
+
+      // 4. Three Stylized 3D Enemy Drones along the Cosmic Cannon's laser line!
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0xff4500,
+        emissive: 0xff2a00,
+        emissiveIntensity: 1.5
+      });
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: 0xf5c542,
+        emissive: 0xff3b00,
+        emissiveIntensity: 0.72,
+        metalness: 0.85,
+        roughness: 0.2
+      });
+      for (const def of CHILL_ENEMY_DEFS) {
+        const g = new THREE.Group();
+        const baseY = 0.42;
+        g.position.copy(to3D(def.x, def.y, baseY));
+
+        const coreMat = new THREE.MeshStandardMaterial({
+          color: 0x2e1065,
+          emissive: 0x9333ea,
+          emissiveIntensity: 0.65,
+          metalness: 0.78,
+          roughness: 0.22
+        });
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), coreMat);
+        g.add(core);
+
+        // Glowing crimson-orange evil eyes facing the player (+Z)
+        for (const ex of [-0.1, 0.1]) {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 10), eyeMat);
+          eye.position.set(ex, 0.06, 0.24);
+          g.add(eye);
+        }
+
+        // Spinning spiked halo ring
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.032, 8, 18), ringMat);
+        halo.rotation.x = Math.PI / 2.2;
+        g.add(halo);
+
+        this.scene.add(g);
+        this.enemyVisuals.push({
+          group: g,
+          coreMat,
+          ring: halo,
+          alive: true,
+          hitFlash: 0,
+          spawnScale: 1,
+          baseY,
+          phase: def.idx * 1.4
+        });
+      }
     } else {
       // Quantum Pinball: Rotating 3D Golden Wireframe Quantum Sphere + Entangled Gate + Collapse Well vortex
       const qSphere = new THREE.Mesh(
@@ -1424,6 +1384,35 @@ export class Pinball3DRenderer {
     return this.cannonFlashCount;
   }
 
+  public triggerEnemyHit(idx: number, x: number, y: number): void {
+    const ev = this.enemyVisuals[idx];
+    if (ev) ev.hitFlash = 1.0;
+    this.spawnSparks(x, y, 0xff4500, 18);
+    this.addCameraShake(0.09);
+  }
+
+  public destroyEnemiesWithLaser(destroyed: { idx: number; x: number; y: number }[]): void {
+    for (const d of destroyed) {
+      const ev = this.enemyVisuals[d.idx];
+      if (ev) {
+        ev.alive = false;
+        ev.group.visible = false;
+        ev.spawnScale = 0.01;
+      }
+      this.spawnSparks(d.x, d.y, 0x22ff66, 22);
+      this.spawnSparks(d.x, d.y, 0xf5c542, 14);
+    }
+  }
+
+  public respawnEnemies(): void {
+    for (const ev of this.enemyVisuals) {
+      ev.alive = true;
+      ev.group.visible = true;
+      ev.spawnScale = 0.1;
+      ev.hitFlash = 0.7;
+    }
+  }
+
   public addCameraShake(amount: number): void {
     this.shakeIntensity = Math.min(0.24, this.shakeIntensity + amount);
   }
@@ -1613,6 +1602,24 @@ export class Pinball3DRenderer {
       } else {
         (this.cannonBeamMesh.material as THREE.MeshBasicMaterial).opacity = 0;
         (this.cannonBeamCoreMesh.material as THREE.MeshBasicMaterial).opacity = 0;
+      }
+    }
+
+    if (this.enemyVisuals.length > 0) {
+      for (const ev of this.enemyVisuals) {
+        if (!ev.alive) continue;
+        if (ev.spawnScale < 1) {
+          ev.spawnScale = Math.min(1, ev.spawnScale + dtSec * 3.8);
+        }
+        if (ev.hitFlash > 0) {
+          ev.hitFlash = Math.max(0, ev.hitFlash - dtSec * 4.5);
+        }
+        const s = ev.spawnScale * (1 + ev.hitFlash * 0.25);
+        ev.group.scale.setScalar(s);
+        ev.group.position.y = ev.baseY + Math.sin(this.elapsed * 3.4 + ev.phase) * 0.06;
+        ev.group.rotation.y = Math.sin(this.elapsed * 1.6 + ev.phase) * 0.35;
+        ev.ring.rotation.z += dtSec * 3.2;
+        ev.coreMat.emissiveIntensity = 0.65 + ev.hitFlash * 1.5;
       }
     }
 

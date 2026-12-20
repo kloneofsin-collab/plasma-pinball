@@ -625,49 +625,79 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
       0.75
     );
   } else if (theme.id === "chillblazer") {
-    // Single swirling purple -> cyan Cosmic Tunnel guide path on the deck
+    // Glowing Left Guard Rail neon lane accent + right target bank accent
     drawNeonPath(
       [
-        { x: 168, y: 736 },
-        { x: 118, y: 690 },
-        { x: 96, y: 648 },
-        { x: 88, y: 560 },
-        { x: 94, y: 460 },
-        { x: 92, y: 392 },
-        { x: 118, y: 342 },
-        { x: 168, y: 320 },
-        { x: 230, y: 318 },
-        { x: 292, y: 324 },
-        { x: 346, y: 344 },
-        { x: 384, y: 384 },
-        { x: 396, y: 436 },
-        { x: 380, y: 488 },
-        { x: 336, y: 536 }
+        { x: 24, y: 356 },
+        { x: 40, y: 396 },
+        { x: 40, y: 560 },
+        { x: 56, y: 624 },
+        { x: 158, y: 760 }
       ],
       "#a855f7",
+      8,
+      0.72
+    );
+    drawNeonPath(
+      [
+        { x: 446, y: 378 },
+        { x: 446, y: 576 },
+        { x: 344, y: 760 }
+      ],
+      "#22d3ee",
       7,
-      0.6
+      0.62
     );
 
-    // Large glowing neon-green cannabis leaf centerpiece at (249, 504)!
+    // Subtle glowing laser firing-line lane through the 3 enemy positions from the mid-right Cosmic Cannon
+    drawNeonPath(
+      [
+        { x: 410, y: 536 },
+        { x: 306, y: 526 },
+        { x: 226, y: 518 },
+        { x: 146, y: 510 },
+        { x: 96, y: 505 }
+      ],
+      "#22ff66",
+      4,
+      0.42
+    );
+
+    // Crimson/orange danger rings under the 3 Enemy Drones
+    for (const [ex, ey] of [[306, 526], [226, 518], [146, 510]]) {
+      const px = mapX(ex, w);
+      const py = mapY(ey, h);
+      for (const [target, alpha] of [[ctx, 0.85], [ectx, 0.7]] as const) {
+        target.save();
+        target.globalAlpha = alpha;
+        target.strokeStyle = "#ff4500";
+        target.lineWidth = 4;
+        target.beginPath();
+        target.arc(px, py, 34, 0, Math.PI * 2);
+        target.stroke();
+        target.restore();
+      }
+    }
+
+    // Large glowing neon-green cannabis leaf centerpiece at (249, 594)!
     const leafCx = mapX(249, w);
-    const leafCy = mapY(522, h);
+    const leafCy = mapY(598, h);
     for (const [target, alpha] of [[ctx, 0.92], [ectx, 0.82]] as const) {
       target.save();
       target.globalAlpha = alpha;
-      drawCannabisLeaf(target, leafCx, leafCy, 152, "rgba(34, 255, 102, 0.52)", "#22ff66", 26);
+      drawCannabisLeaf(target, leafCx, leafCy, 136, "rgba(34, 255, 102, 0.52)", "#22ff66", 24);
       target.restore();
     }
 
     // Smaller glowing accent cannabis leaves
-    for (const [lx, ly, ls] of [[150, 616, 42], [348, 616, 42], [249, 254, 48]]) {
+    for (const [lx, ly, ls] of [[150, 628, 38], [348, 628, 38], [249, 224, 42]]) {
       const ax = mapX(lx, w);
       const ay = mapY(ly, h);
       drawCannabisLeaf(ctx, ax, ay, ls, "rgba(34, 255, 102, 0.48)", "#39ff14", 12);
       drawCannabisLeaf(ectx, ax, ay, ls, "rgba(34, 255, 102, 0.42)", "#39ff14", 12);
     }
 
-    // Warm golden arrow inserts pointing to ramps and Bong Lock
+    // Warm golden arrow inserts pointing to Bong Lock, Laser Cannon, and center enemies
     const drawGoldArrow = (x: number, y: number, angleRad: number) => {
       const px = mapX(x, w);
       const py = mapY(y, h);
@@ -695,9 +725,9 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
         target.restore();
       }
     };
-    drawGoldArrow(112, 700, -0.42); // single Cosmic Tunnel mouth
     drawGoldArrow(148, 366, -0.52); // upper-left bong lock
-    drawGoldArrow(249, 640, 0);     // center cosmic leaf shot
+    drawGoldArrow(372, 608, 0.34);  // laser cannon trigger
+    drawGoldArrow(249, 668, 0);     // center shot
   } else {
     // Quantum gold & cyan S-curve tracks
     drawNeonPath(

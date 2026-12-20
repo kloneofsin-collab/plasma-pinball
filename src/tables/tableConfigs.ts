@@ -133,14 +133,15 @@ function createChillBlazerAudioAdapter(): TableAudioAdapter {
     targetHit: (c) => a.targetHit(c),
     zoneHit: (kind: ZoneDef["kind"]) => {
       if (kind === "bong") a.bongLockChime();
-      else if (kind === "ramp" || kind === "loop") a.cosmicRampWhoosh();
       else a.cannonBeam();
     },
     plungerLaunch: (p) => a.plungerLaunch(p),
     multiball: () => a.multiball(),
     ballSave: () => a.ballSave(),
     drain: () => a.drain(),
-    nudge: () => a.nudge()
+    nudge: () => a.nudge(),
+    enemyHit: (i) => a.enemyHit(i),
+    laserZapEnemies: (c) => a.laserZapEnemies(c)
   };
 }
 
@@ -382,9 +383,9 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
     id: "chillblazer",
     name: "CHILLBLAZER",
     subtitle: "COSMIC LEAF · KUSH MULTIBALL · CHILL",
-    tagline: "Glass Bong Multiball Lock · Cosmic Tunnel · Neon Cannon · Gold Targets",
+    tagline: "Glass Bong Multiball · Left Guard Rail · Laser vs 3 Enemies · Gold Targets",
     storageKey: "chillblazer_pinball_best_v1",
-    badgeText: "COSMIC LEAF READY",
+    badgeText: "LASER ARMED · 3 ENEMIES",
     primaryHex: "#22ff66",
     secondaryHex: "#a855f7",
     accentHex: "#f5c542",
@@ -398,16 +399,22 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
     scoreScale: 1_000_000,
     ballSaveSeconds: 12,
     bumpers: [
-      { id: "cb_b1", x: 186, y: 274, radius: 21, color: 0x22ff66, accent: 0xf5c542, score: 25_000_000, shape: "round", label: "LEAF" },
-      { id: "cb_b2", x: 286, y: 266, radius: 21, color: 0xf5c542, accent: 0x22ff66, score: 30_000_000, shape: "cone", label: "GOLD" },
-      { id: "cb_b3", x: 244, y: 358, radius: 23, color: 0x10b981, accent: 0xfbbf24, score: 35_000_000, shape: "round", label: "CHILL" },
-      { id: "cb_b4", x: 356, y: 330, radius: 19, color: 0xf5c542, accent: 0xa855f7, score: 25_000_000, shape: "cone" }
+      { id: "cb_b1", x: 184, y: 272, radius: 20, color: 0x22ff66, accent: 0xf5c542, score: 25_000_000, shape: "round", label: "LEAF" },
+      { id: "cb_b2", x: 286, y: 264, radius: 20, color: 0xf5c542, accent: 0x22ff66, score: 30_000_000, shape: "cone", label: "GOLD" },
+      { id: "cb_b3", x: 238, y: 352, radius: 22, color: 0x10b981, accent: 0xfbbf24, score: 35_000_000, shape: "round", label: "CHILL" },
+      { id: "cb_b4", x: 358, y: 326, radius: 19, color: 0xf5c542, accent: 0xa855f7, score: 25_000_000, shape: "cone" },
+      { id: "cb_b5", x: 154, y: 412, radius: 18, color: 0xa855f7, accent: 0x22ff66, score: 30_000_000, shape: "orb" },
+      { id: "cb_b6", x: 350, y: 424, radius: 18, color: 0x22d3ee, accent: 0xf5c542, score: 30_000_000, shape: "cone" }
     ],
     targets: [
-      { id: 1, x: 68, y: 434, angleDeg: 70, width: 34, height: 11, color: 0xf5c542 },
-      { id: 2, x: 68, y: 488, angleDeg: 70, width: 34, height: 11, color: 0xf5c542 },
-      { id: 3, x: 430, y: 420, angleDeg: -70, width: 34, height: 11, color: 0xf5c542 },
-      { id: 4, x: 430, y: 474, angleDeg: -70, width: 34, height: 11, color: 0xf5c542 }
+      { id: 1, x: 56, y: 424, angleDeg: 85, width: 30, height: 10, color: 0xf5c542 },
+      { id: 2, x: 56, y: 474, angleDeg: 85, width: 30, height: 10, color: 0xa855f7 },
+      { id: 3, x: 56, y: 524, angleDeg: 85, width: 30, height: 10, color: 0x22ff66 },
+      { id: 4, x: 448, y: 392, angleDeg: -85, width: 30, height: 10, color: 0xf5c542 },
+      { id: 5, x: 448, y: 444, angleDeg: -85, width: 30, height: 10, color: 0x00f0ff },
+      { id: 6, x: 448, y: 496, angleDeg: -85, width: 30, height: 10, color: 0xf5c542 },
+      { id: 7, x: 446, y: 556, angleDeg: -75, width: 28, height: 10, color: 0xec4899 },
+      { id: 8, x: 108, y: 356, angleDeg: 45, width: 28, height: 10, color: 0x00f0ff }
     ],
     rails: [
       {
@@ -422,24 +429,23 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
         physics: true
       },
       {
-        id: "chill_ramp_left",
+        id: "cb_left_guard_rail",
         points: [
-          { x: 110, y: 268 },
-          { x: 78, y: 340 },
-          { x: 108, y: 420 },
-          { x: 76, y: 500 },
-          { x: 96, y: 580 }
+          { x: 24, y: 356 },
+          { x: 40, y: 396 },
+          { x: 40, y: 560 },
+          { x: 56, y: 624 }
         ],
-        thickness: 11,
+        thickness: 10,
         color: 0xa855f7,
-        elevated: true,
-        physics: false
-      },
+        elevated: false,
+        physics: true
+      }
     ],
     zones: [
       { id: "cb_bong_lock", kind: "bong", label: "BONG LOCK", x: 112, y: 294, radius: 32, color: 0x22ff66, score: 75_000_000 },
-      { id: "cb_leaf_core", kind: "core", label: "COSMIC LEAF", x: 249, y: 504, radius: 34, color: 0x22ff66, score: 60_000_000 },
-      { id: "cb_tunnel", kind: "ramp", label: "COSMIC TUNNEL", x: 100, y: 592, radius: 22, color: 0xc026d3, score: 45_000_000 }
+      { id: "cb_leaf_core", kind: "core", label: "COSMIC LEAF", x: 249, y: 576, radius: 32, color: 0x22ff66, score: 60_000_000 },
+      { id: "cb_cannon_trigger", kind: "boost", label: "LASER CANNON", x: 392, y: 536, radius: 26, color: 0x22ff66, score: 50_000_000 }
     ],
     createAudio: createChillBlazerAudioAdapter
   }
