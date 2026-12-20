@@ -1,0 +1,370 @@
+import {
+  getSavedBestScore,
+  PLAYFIELD_BOUNDS,
+  saveBestScore,
+  TABLE_THEMES
+} from "../tables/tableConfigs";
+import type { CameraMode, HudState, TableAudioAdapter, TableId, TableTheme, ZoneDef } from "../types";
+import { BallState, PinballPhysics } from "./physics";
+import { Pinball3DRenderer } from "./pinball3D";
+
+export class PinballTableController {
+  public readonly theme: TableTheme;
+  public readonly physics: PinballPhysics;
+  public readonly view: Pinball3DRenderer;
+  public readonly audio: TableAudioAdapter;
+
+  private readonly onHudUpdate: (state: HudState) => void;
+
+  private score = 0;
+  private bestScore = 0;
+  private ballNumber = 1;
+  private readonly totalBalls = 3;
+  private multiplier = 1;
+  private ballSaveRemaining = 0;
+  private targetsHitSet = new Set<number>();
+  private energyPct = 20;
+  private eventText = "PULL PLUNGER TO LAUNCH";
+  private eventTimer = 0;
+  private gameOver = false;
+  private multiballCooldown = 0;
+
+  private rafId = 0;
+  private lastFrameMs = 0;
+  private accumulator = 0;
+  private disposed = false;
+
+  constructor(
+    container: HTMLElement,
+    tableId: TableId,
+    onHudUpdate: (state: HudState) => void
+  ) {
+    this.theme = TABLE_THEMES[tableId];
+    this.onHudUpdate = onHudUpdate;
+    this.bestScore = getSavedBestScore(tableId);
+    this.audio = this.theme.createAudio();
+
+    this.physics = new PinballPhysics(this.theme, {
+      onBumperHit: (id, idx, x, y, color, baseScore) => this.handleBumperHit(id, idx, x, y, color, baseScore),
+      onSlingshotHit: (side, x, y) => this.handleSlingshotHit(side, x, y),
+      onTargetHit: (id, x, y, color) => this.handleTargetHit(id, x, y, color),
+      onZoneTrigger: (zone, ball) => this.handleZoneTrigger(zone, ball),
+      onBallDrained: (_id, remaining) => this.handleBallDrained(remaining),
+      onLaunch: (power) => this.handleLaunch(power)
+    });
+
+    this.view = new Pinball3DRenderer(container, this.theme, this.physics);
+
+    this.startNewGame();
+    this.exposeDebugHook();
+
+    this.lastFrameMs = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private exposeDebugHook(): void {
+    (window as unknown as Record<string, unknown>).__PINBALL_3D__ = {
+      tableId: this.theme.id,
+      getState: () => ({
+        tableId: this.theme.id,
+        score: this.score,
+        bestScore: this.bestScore,
+        ballNumber: this.ballNumber,
+        multiplier: this.multiplier,
+        cameraMode: this.view.getCameraMode(),
+        ballCount: this.physics.balls.length,
+        balls: this.physics.balls.map((b) => ({
+          id: b.id,
+          x: b.body.position.x,
+          y: b.body.position.y,
+          vx: b.body.velocity.x,
+          vy: b.body.velocity.y,
+          inPlayfield: b.inPlayfield,
+          trailLen: b.trail.length
+        }))
+      }),
+      launchNow: (power = 0.85) => {
+        this.physics.plungerPower = power;
+        this.physics.releasePlunger();
+      },
+      flipLeft: (down: boolean) => this.setLeftFlipper(down),
+      flipRight: (down: boolean) => this.setRightFlipper(down),
+      toggleCamera: () => this.toggleCameraMode(),
+      testDropBall: (x: number, y: number) => {
+        this.physics.clearAllBalls();
+        this.ballSaveRemaining = 0;
+        this.gameOver = false;
+        this.physics.spawnBallInPlayfield(x, y, 0.25, 0.4);
+      },
+      stepSim: (frames: number) => {
+        const dt = 1 / 60;
+        for (let i = 0; i < frames; i++) {
+          this.physics.stepFixed(dt);
+        }
+      }
+    };
+  }
+
+  public startNewGame(): void {
+    this.score = 0;
+    this.ballNumber = 1;
+    this.multiplier = 1;
+    this.targetsHitSet.clear();
+    this.view.resetTargets();
+    this.energyPct = 20;
+    this.gameOver = false;
+    this.ballSaveRemaining = 0;
+    this.physics.clearAllBalls();
+    this.physics.spawnBallInShooter();
+    this.setEvent("BALL 1 READY · HOLD LAUNCH");
+    this.emitHud();
+  }
+
+  private addScore(points: number): void {
+    const gained = Math.floor(points * this.multiplier);
+    this.score += gained;
+    if (this.score > this.bestScore) {
+      this.bestScore = saveBestScore(this.theme.id, this.score);
+    }
+  }
+
+  private setEvent(text: string, duration = 2.4): void {
+    this.eventText = text;
+    this.eventTimer = duration;
+  }
+
+  private handleLaunch(power: number): void {
+    this.audio.unlock();
+    this.audio.plungerLaunch(power);
+    this.ballSaveRemaining = this.theme.ballSaveSeconds;
+    this.setEvent("LAUNCH! BALL SAVE " + this.theme.ballSaveSeconds + "S");
+    this.emitHud();
+  }
+
+  private handleBumperHit(id: string, idx: number, x: number, y: number, color: number, baseScore: number): void {
+    this.audio.bumperHit(idx);
+    this.view.triggerBumperPulse(id, x, y, color);
+    this.addScore(baseScore);
+    this.energyPct = Math.min(100, this.energyPct + 6);
+    this.emitHud();
+  }
+
+  private handleSlingshotHit(side: "left" | "right", x: number, y: number): void {
+    this.audio.slingshotHit();
+    this.view.triggerSlingshotPulse(side, x, y);
+    this.addScore(this.theme.scoreScale * 8);
+    this.emitHud();
+  }
+
+  private handleTargetHit(targetId: number, x: number, y: number, color: number): void {
+    this.targetsHitSet.add(targetId);
+    this.audio.targetHit(this.targetsHitSet.size);
+    this.view.triggerTargetHit(targetId, x, y, color);
+    this.addScore(this.theme.scoreScale * 15);
+    this.energyPct = Math.min(100, this.energyPct + 8);
+
+    if (this.targetsHitSet.size >= this.theme.targets.length) {
+      this.targetsHitSet.clear();
+      this.view.resetTargets();
+      this.multiplier = Math.min(8, this.multiplier + 1);
+      this.addScore(this.theme.scoreScale * 100);
+      this.setEvent("ALL TARGETS! " + this.multiplier + "X MULTIBALL!", 3.2);
+      this.triggerMultiball();
+    } else {
+      this.setEvent("TARGET " + this.targetsHitSet.size + "/" + this.theme.targets.length);
+    }
+    this.emitHud();
+  }
+
+  private handleZoneTrigger(zone: ZoneDef, ball: BallState): void {
+    this.audio.zoneHit(zone.kind);
+    this.view.spawnSparks(zone.x, zone.y, zone.color, 16);
+    this.view.addCameraShake(0.1);
+    this.addScore(zone.score);
+    this.energyPct = Math.min(100, this.energyPct + 18);
+
+    if (zone.kind === "wormhole") {
+      this.multiplier = Math.min(8, this.multiplier + 1);
+      this.physics.captureBallInWormhole(ball, zone.x, zone.y, 0.6);
+      this.setEvent("WORMHOLE LOCK! " + this.multiplier + "X BOOST");
+    } else if (zone.kind === "zerog") {
+      this.physics.activateZeroG(7.5);
+      this.setEvent("ZERO-G FIELD ACTIVE!");
+    } else if (zone.kind === "gate") {
+      this.multiplier = Math.min(8, this.multiplier + 1);
+      this.setEvent("ENTANGLED GATE " + this.multiplier + "X!");
+    } else if ((zone.kind === "core" || zone.kind === "collapse") && this.energyPct >= 75 && this.multiballCooldown <= 0) {
+      this.energyPct = 20;
+      this.setEvent(zone.label + " MULTIBALL!", 3.2);
+      this.triggerMultiball();
+    } else {
+      this.setEvent(zone.label + "!");
+    }
+    this.emitHud();
+  }
+
+  private triggerMultiball(): void {
+    if (this.physics.balls.length >= 3) return;
+    this.multiballCooldown = 10;
+    this.audio.multiball();
+    this.view.addCameraShake(0.18);
+    this.view.spawnSparks(PLAYFIELD_BOUNDS.centerX, 460, this.theme.secondaryColor, 26);
+
+    const toSpawn = Math.min(2, 3 - this.physics.balls.length);
+    for (let i = 0; i < toSpawn; i++) {
+      const vx = i === 0 ? -6.5 : 6.5;
+      this.physics.spawnBallInPlayfield(PLAYFIELD_BOUNDS.centerX + (i === 0 ? -18 : 18), 440, vx, -9.5);
+    }
+  }
+
+  private handleBallDrained(remainingCount: number): void {
+    if (remainingCount > 0) {
+      this.emitHud();
+      return;
+    }
+
+    if (this.ballSaveRemaining > 0) {
+      this.audio.ballSave();
+      this.setEvent("BALL SAVED! RE-LAUNCH", 2.6);
+      this.physics.spawnBallInShooter();
+      this.emitHud();
+      return;
+    }
+
+    this.audio.drain();
+    if (this.ballNumber < this.totalBalls) {
+      this.ballNumber++;
+      this.multiplier = 1;
+      this.physics.spawnBallInShooter();
+      this.setEvent("BALL " + this.ballNumber + " READY · HOLD LAUNCH", 2.8);
+    } else {
+      this.gameOver = true;
+      this.setEvent("GAME OVER · TAP REPLAY", 10);
+    }
+    this.emitHud();
+  }
+
+  public setLeftFlipper(pressed: boolean): void {
+    this.audio.unlock();
+    if (pressed && !this.physics.leftFlipperPressed) this.audio.flipperUp();
+    else if (!pressed && this.physics.leftFlipperPressed) this.audio.flipperDown();
+    this.physics.leftFlipperPressed = pressed;
+  }
+
+  public setRightFlipper(pressed: boolean): void {
+    this.audio.unlock();
+    if (pressed && !this.physics.rightFlipperPressed) this.audio.flipperUp();
+    else if (!pressed && this.physics.rightFlipperPressed) this.audio.flipperDown();
+    this.physics.rightFlipperPressed = pressed;
+  }
+
+  public startPlunger(): void {
+    this.audio.unlock();
+    if (this.gameOver) {
+      this.startNewGame();
+      return;
+    }
+    if (this.physics.hasBallInShooter()) {
+      this.physics.plungerCharging = true;
+    } else {
+      this.nudge();
+    }
+  }
+
+  public endPlunger(): void {
+    if (this.physics.plungerCharging) {
+      this.physics.releasePlunger();
+    }
+  }
+
+  public nudge(dirX = 0): void {
+    this.audio.unlock();
+    this.audio.nudge();
+    this.physics.nudgeTable(dirX);
+    this.view.addCameraShake(0.11);
+    this.setEvent("TABLE NUDGE!", 1.1);
+    this.emitHud();
+  }
+
+  public toggleCameraMode(): CameraMode {
+    const next: CameraMode = this.view.getCameraMode() === "3d" ? "high" : "3d";
+    this.view.setCameraMode(next);
+    this.emitHud();
+    return next;
+  }
+
+  public toggleMute(): boolean {
+    const muted = this.audio.toggleMute();
+    this.emitHud();
+    return muted;
+  }
+
+  public resize(): void {
+    this.view.resize();
+  }
+
+  private emitHud(): void {
+    this.onHudUpdate({
+      tableId: this.theme.id,
+      score: this.score,
+      bestScore: this.bestScore,
+      ballNumber: this.ballNumber,
+      totalBalls: this.totalBalls,
+      multiplier: this.multiplier,
+      activeBalls: this.physics.balls.length,
+      ballInShooter: this.physics.hasBallInShooter(),
+      ballSaveRemaining: Math.ceil(this.ballSaveRemaining),
+      targetsHit: this.targetsHitSet.size,
+      targetsTotal: this.theme.targets.length,
+      energyPct: Math.round(this.energyPct),
+      zeroGActive: this.physics.isZeroGActive(),
+      eventText: this.eventText,
+      gameOver: this.gameOver,
+      cameraMode: this.view.getCameraMode(),
+      muted: this.audio.isMuted()
+    });
+  }
+
+  private loop = (nowMs: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    this.lastFrameMs = nowMs;
+
+    const fixedDt = 1 / 60;
+    this.accumulator += rawDt;
+    while (this.accumulator >= fixedDt) {
+      this.physics.stepFixed(fixedDt);
+      this.accumulator -= fixedDt;
+    }
+
+    if (this.ballSaveRemaining > 0 && !this.physics.hasBallInShooter()) {
+      const prev = Math.ceil(this.ballSaveRemaining);
+      this.ballSaveRemaining = Math.max(0, this.ballSaveRemaining - rawDt);
+      if (Math.ceil(this.ballSaveRemaining) !== prev) {
+        this.emitHud();
+      }
+    }
+    if (this.multiballCooldown > 0) {
+      this.multiballCooldown = Math.max(0, this.multiballCooldown - rawDt);
+    }
+    if (this.eventTimer > 0) {
+      this.eventTimer -= rawDt;
+      if (this.eventTimer <= 0 && !this.gameOver) {
+        this.eventText = this.physics.hasBallInShooter() ? "HOLD LAUNCH TO SHOOT" : this.theme.badgeText;
+        this.emitHud();
+      }
+    }
+
+    this.view.render(rawDt, this.physics.balls);
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    this.audio.dispose?.();
+    this.physics.dispose();
+    this.view.dispose();
+  }
+}

@@ -1,0 +1,659 @@
+import Matter from "matter-js";
+import {
+  BALL_RADIUS,
+  FLIPPER_CONFIG,
+  MAX_BALL_SPEED,
+  PLAYFIELD_BOUNDS
+} from "../tables/tableConfigs";
+import type { TableTheme, ZoneDef } from "../types";
+
+const CAT_WALL = 0x0001;
+const CAT_BALL = 0x0002;
+const CAT_GATE = 0x0004;
+const CAT_FLIPPER = 0x0008;
+const CAT_BUMPER = 0x0010;
+const CAT_TARGET = 0x0020;
+
+export interface BallState {
+  id: number;
+  body: Matter.Body;
+  inPlayfield: boolean;
+  trail: { x: number; y: number }[];
+  lastCheckX: number;
+  lastCheckY: number;
+  stuckTimer: number;
+  capturedUntil: number;
+  captureX: number;
+  captureY: number;
+}
+
+export interface PhysicsCallbacks {
+  onBumperHit: (bumperId: string, index: number, x: number, y: number, color: number, score: number) => void;
+  onSlingshotHit: (side: "left" | "right", x: number, y: number) => void;
+  onTargetHit: (targetId: number, x: number, y: number, color: number) => void;
+  onZoneTrigger: (zone: ZoneDef, ball: BallState) => void;
+  onBallDrained: (ballId: number, remainingCount: number) => void;
+  onLaunch: (power: number) => void;
+}
+
+export class PinballPhysics {
+  public readonly engine: Matter.Engine;
+  public readonly world: Matter.World;
+  public readonly theme: TableTheme;
+  private readonly callbacks: PhysicsCallbacks;
+
+  public balls: BallState[] = [];
+  private nextBallId = 1;
+
+  public leftFlipperBody!: Matter.Body;
+  public rightFlipperBody!: Matter.Body;
+  public leftFlipperAngle: number;
+  public rightFlipperAngle: number;
+  public leftFlipperPressed = false;
+  public rightFlipperPressed = false;
+  private leftFlipperAngVel = 0;
+  private rightFlipperAngVel = 0;
+
+  public plungerCharging = false;
+  public plungerPower = 0;
+
+  private baseGravityY = 1.05;
+  public zeroGUntil = 0;
+  private simTime = 0;
+  private zoneCooldowns = new Map<string, number>();
+  private targetCooldowns = new Map<number, number>();
+  private bumperCooldowns = new Map<string, number>();
+
+  public readonly slingshotPolygons: { side: "left" | "right"; vertices: { x: number; y: number }[] }[] = [];
+  public readonly inlaneRails: { side: "left" | "right"; points: { x: number; y: number }[] }[] = [];
+
+  constructor(theme: TableTheme, callbacks: PhysicsCallbacks) {
+    this.theme = theme;
+    this.callbacks = callbacks;
+
+    this.engine = Matter.Engine.create({
+      gravity: { x: 0, y: this.baseGravityY, scale: 0.001 },
+      enableSleeping: false,
+      positionIterations: 10,
+      velocityIterations: 8,
+      constraintIterations: 4
+    });
+    this.world = this.engine.world;
+
+    this.leftFlipperAngle = (FLIPPER_CONFIG.left.restDeg * Math.PI) / 180;
+    this.rightFlipperAngle = (FLIPPER_CONFIG.right.restDeg * Math.PI) / 180;
+
+    this.buildCabinetWalls();
+    this.buildInlanesAndSlingshots();
+    this.buildThemeRails();
+    this.buildBumpers();
+    this.buildTargets();
+    this.buildFlippers();
+    this.wireCollisions();
+  }
+
+  private wallOpts(label: string, restitution = 0.42): Matter.IChamferableBodyDefinition {
+    return {
+      isStatic: true,
+      label,
+      friction: 0,
+      frictionStatic: 0,
+      restitution,
+      collisionFilter: { category: CAT_WALL, mask: CAT_BALL }
+    };
+  }
+
+  private addSegmentWall(x1: number, y1: number, x2: number, y2: number, thickness: number, label: string, restitution = 0.42): Matter.Body {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const body = Matter.Bodies.rectangle(
+      (x1 + x2) / 2,
+      (y1 + y2) / 2,
+      len,
+      thickness,
+      { ...this.wallOpts(label, restitution), angle }
+    );
+    Matter.Composite.add(this.world, body);
+    return body;
+  }
+
+  private buildCabinetWalls(): void {
+    const { leftWallX, dividerX, rightWallX, archCenterX, archCenterY, archRx, archRy } = PLAYFIELD_BOUNDS;
+
+    const archSegments = 36;
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i <= archSegments; i++) {
+      const t = Math.PI + (Math.PI * i) / archSegments;
+      pts.push({
+        x: archCenterX + Math.cos(t) * archRx,
+        y: archCenterY + Math.sin(t) * archRy
+      });
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      this.addSegmentWall(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 14, "wall_arch", 0.35);
+    }
+
+    this.addSegmentWall(leftWallX, archCenterY, leftWallX, 740, 14, "wall_left", 0.38);
+    this.addSegmentWall(rightWallX, archCenterY, rightWallX, 854, 14, "wall_right", 0.35);
+    this.addSegmentWall(dividerX, 846, rightWallX, 846, 16, "wall_shooter_floor", 0.25);
+
+    this.addSegmentWall(dividerX, 276, dividerX, 848, 12, "wall_divider", 0.38);
+    this.addSegmentWall(dividerX - 6, 276, dividerX + 5, 266, 9, "wall_divider_cap", 0.45);
+
+    const gate = Matter.Bodies.rectangle(dividerX, 236, 10, 62, {
+      isStatic: true,
+      label: "oneway_gate",
+      friction: 0,
+      frictionStatic: 0,
+      restitution: 0.45,
+      collisionFilter: { category: CAT_GATE, mask: CAT_BALL }
+    });
+    Matter.Composite.add(this.world, gate);
+
+    this.addSegmentWall(leftWallX, 738, 158, 838, 14, "wall_apron_left", 0.32);
+    this.addSegmentWall(dividerX, 738, 340, 838, 14, "wall_apron_right", 0.32);
+  }
+
+  private buildInlanesAndSlingshots(): void {
+    const leftInlane = [
+      { x: 64, y: 630 },
+      { x: 64, y: 696 },
+      { x: 148, y: 766 }
+    ];
+    const rightInlane = [
+      { x: 434, y: 630 },
+      { x: 434, y: 696 },
+      { x: 350, y: 766 }
+    ];
+    this.inlaneRails.push(
+      { side: "left", points: leftInlane },
+      { side: "right", points: rightInlane }
+    );
+
+    for (const rail of this.inlaneRails) {
+      for (let i = 0; i < rail.points.length - 1; i++) {
+        this.addSegmentWall(
+          rail.points[i].x,
+          rail.points[i].y,
+          rail.points[i + 1].x,
+          rail.points[i + 1].y,
+          8,
+          "inlane_" + rail.side,
+          0.36
+        );
+      }
+      const top = rail.points[0];
+      const capDir = rail.side === "left" ? 1 : -1;
+      this.addSegmentWall(top.x - 4 * capDir, top.y - 3, top.x + 5 * capDir, top.y + 4, 7, "inlane_cap_" + rail.side, 0.45);
+    }
+
+    const leftSling = [
+      { x: 112, y: 632 },
+      { x: 112, y: 706 },
+      { x: 162, y: 726 }
+    ];
+    const rightSling = [
+      { x: 386, y: 632 },
+      { x: 386, y: 706 },
+      { x: 336, y: 726 }
+    ];
+    this.slingshotPolygons.push(
+      { side: "left", vertices: leftSling },
+      { side: "right", vertices: rightSling }
+    );
+
+    for (const s of this.slingshotPolygons) {
+      const cx = (s.vertices[0].x + s.vertices[1].x + s.vertices[2].x) / 3;
+      const cy = (s.vertices[0].y + s.vertices[1].y + s.vertices[2].y) / 3;
+      const body = Matter.Bodies.fromVertices(cx, cy, [s.vertices], {
+        isStatic: true,
+        label: "slingshot_" + s.side,
+        friction: 0,
+        frictionStatic: 0,
+        restitution: 1.15,
+        collisionFilter: { category: CAT_BUMPER, mask: CAT_BALL }
+      });
+      Matter.Composite.add(this.world, body);
+    }
+  }
+
+  private buildThemeRails(): void {
+    for (const rail of this.theme.rails) {
+      if (rail.physics === false) continue;
+      for (let i = 0; i < rail.points.length - 1; i++) {
+        this.addSegmentWall(
+          rail.points[i].x,
+          rail.points[i].y,
+          rail.points[i + 1].x,
+          rail.points[i + 1].y,
+          rail.thickness,
+          "rail_" + rail.id,
+          0.42
+        );
+      }
+      if (rail.points.length >= 2) {
+        const p0 = rail.points[0];
+        const dir = p0.x < PLAYFIELD_BOUNDS.centerX ? 1 : -1;
+        this.addSegmentWall(p0.x - 4 * dir, p0.y - 4, p0.x + 6 * dir, p0.y + 4, 7, "rail_cap_" + rail.id, 0.45);
+      }
+    }
+  }
+
+  private buildBumpers(): void {
+    this.theme.bumpers.forEach((b, idx) => {
+      const body = Matter.Bodies.circle(b.x, b.y, b.radius, {
+        isStatic: true,
+        label: "bumper:" + b.id + ":" + idx,
+        friction: 0,
+        frictionStatic: 0,
+        restitution: 1.12,
+        collisionFilter: { category: CAT_BUMPER, mask: CAT_BALL }
+      });
+      Matter.Composite.add(this.world, body);
+    });
+  }
+
+  private buildTargets(): void {
+    for (const t of this.theme.targets) {
+      const body = Matter.Bodies.rectangle(t.x, t.y, t.width, t.height, {
+        isStatic: true,
+        angle: (t.angleDeg * Math.PI) / 180,
+        label: "target:" + t.id,
+        friction: 0,
+        frictionStatic: 0,
+        restitution: 0.72,
+        collisionFilter: { category: CAT_TARGET, mask: CAT_BALL }
+      });
+      Matter.Composite.add(this.world, body);
+    }
+  }
+
+  private buildFlippers(): void {
+    const createFlipper = (cfg: typeof FLIPPER_CONFIG.left, side: "left" | "right") => {
+      const angle = (cfg.restDeg * Math.PI) / 180;
+      const half = cfg.length * 0.5;
+      const cx = cfg.pivotX + Math.cos(angle) * half;
+      const cy = cfg.pivotY + Math.sin(angle) * half;
+      const body = Matter.Bodies.rectangle(cx, cy, cfg.length, cfg.thickness, {
+        isStatic: true,
+        chamfer: { radius: cfg.thickness * 0.48 },
+        angle,
+        label: "flipper_" + side,
+        friction: 0,
+        frictionStatic: 0,
+        restitution: 0.55,
+        collisionFilter: { category: CAT_FLIPPER, mask: CAT_BALL }
+      });
+      Matter.Composite.add(this.world, body);
+      return body;
+    };
+
+    this.leftFlipperBody = createFlipper(FLIPPER_CONFIG.left, "left");
+    this.rightFlipperBody = createFlipper(FLIPPER_CONFIG.right, "right");
+  }
+
+  private wireCollisions(): void {
+    Matter.Events.on(this.engine, "collisionStart", (ev) => {
+      for (const pair of ev.pairs) {
+        const { bodyA, bodyB } = pair;
+        const ballBody = bodyA.label.startsWith("ball:") ? bodyA : bodyB.label.startsWith("ball:") ? bodyB : null;
+        if (!ballBody) continue;
+        const other = ballBody === bodyA ? bodyB : bodyA;
+
+        if (other.label.startsWith("bumper:")) {
+          const parts = other.label.split(":");
+          const id = parts[1];
+          const idx = parseInt(parts[2], 10);
+          const last = this.bumperCooldowns.get(id) ?? -1;
+          if (this.simTime - last > 0.055) {
+            this.bumperCooldowns.set(id, this.simTime);
+            const bDef = this.theme.bumpers[idx];
+            if (bDef) {
+              let dx = ballBody.position.x - other.position.x;
+              let dy = ballBody.position.y - other.position.y;
+              const len = Math.hypot(dx, dy) || 1;
+              dx /= len;
+              dy /= len;
+              if (dy < -0.75 && Math.abs(dx) < 0.35) {
+                dx = dx >= 0 ? 0.55 : -0.55;
+                dy = -0.5;
+              }
+              const kick = 13.8;
+              Matter.Body.setVelocity(ballBody, {
+                x: dx * kick + (Math.random() - 0.5) * 1.1,
+                y: dy * kick + 0.8
+              });
+              this.callbacks.onBumperHit(bDef.id, idx, bDef.x, bDef.y, bDef.color, bDef.score);
+            }
+          }
+        }
+
+        if (other.label === "slingshot_left" || other.label === "slingshot_right") {
+          const side = other.label === "slingshot_left" ? "left" : "right";
+          const dirX = side === "left" ? 1 : -1;
+          Matter.Body.setVelocity(ballBody, {
+            x: dirX * (11.5 + Math.random() * 1.5),
+            y: -9.5 - Math.random() * 1.5
+          });
+          this.callbacks.onSlingshotHit(side, ballBody.position.x, ballBody.position.y);
+        }
+
+        if (other.label.startsWith("target:")) {
+          const id = parseInt(other.label.split(":")[1], 10);
+          const last = this.targetCooldowns.get(id) ?? -1;
+          if (this.simTime - last > 0.14) {
+            this.targetCooldowns.set(id, this.simTime);
+            const tDef = this.theme.targets.find((t) => t.id === id);
+            if (tDef) {
+              this.callbacks.onTargetHit(id, tDef.x, tDef.y, tDef.color);
+            }
+          }
+        }
+
+        if (other.label === "flipper_left" || other.label === "flipper_right") {
+          const isLeft = other.label === "flipper_left";
+          const angVel = isLeft ? this.leftFlipperAngVel : this.rightFlipperAngVel;
+          const swingingUp = isLeft ? angVel < -0.02 : angVel > 0.02;
+          if (swingingUp) {
+            const cfg = isLeft ? FLIPPER_CONFIG.left : FLIPPER_CONFIG.right;
+            const distFromPivot = Math.hypot(
+              ballBody.position.x - cfg.pivotX,
+              ballBody.position.y - cfg.pivotY
+            );
+            const lever = Math.max(0.45, Math.min(1.18, distFromPivot / cfg.length));
+            const aimX = ((ballBody.position.x - cfg.pivotX) / cfg.length) * 9.5;
+            Matter.Body.setVelocity(ballBody, {
+              x: ballBody.velocity.x * 0.45 + aimX + (isLeft ? 2.0 : -2.0),
+              y: -(17.5 + 8.5 * lever)
+            });
+          }
+        }
+      }
+    });
+  }
+
+  public spawnBallInShooter(): BallState {
+    const id = this.nextBallId++;
+    const body = Matter.Bodies.circle(
+      PLAYFIELD_BOUNDS.shooterCenterX,
+      PLAYFIELD_BOUNDS.shooterRestY,
+      BALL_RADIUS,
+      {
+        label: "ball:" + id,
+        friction: 0,
+        frictionStatic: 0,
+        frictionAir: 0.0008,
+        restitution: 0.42,
+        density: 0.0045,
+        collisionFilter: {
+          category: CAT_BALL,
+          mask: CAT_WALL | CAT_BALL | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET
+        }
+      }
+    );
+    Matter.Composite.add(this.world, body);
+    const state: BallState = {
+      id,
+      body,
+      inPlayfield: false,
+      trail: [],
+      lastCheckX: body.position.x,
+      lastCheckY: body.position.y,
+      stuckTimer: 0,
+      capturedUntil: 0,
+      captureX: 0,
+      captureY: 0
+    };
+    this.balls.push(state);
+    return state;
+  }
+
+  public spawnBallInPlayfield(x: number, y: number, vx = 0, vy = 0): BallState {
+    const id = this.nextBallId++;
+    const body = Matter.Bodies.circle(x, y, BALL_RADIUS, {
+      label: "ball:" + id,
+      friction: 0,
+      frictionStatic: 0,
+      frictionAir: 0.0008,
+      restitution: 0.42,
+      density: 0.0045,
+      collisionFilter: {
+        category: CAT_BALL,
+        mask: CAT_WALL | CAT_BALL | CAT_GATE | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET
+      }
+    });
+    Matter.Body.setVelocity(body, { x: vx, y: vy });
+    Matter.Composite.add(this.world, body);
+    const state: BallState = {
+      id,
+      body,
+      inPlayfield: true,
+      trail: [{ x, y }],
+      lastCheckX: x,
+      lastCheckY: y,
+      stuckTimer: 0,
+      capturedUntil: 0,
+      captureX: 0,
+      captureY: 0
+    };
+    this.balls.push(state);
+    return state;
+  }
+
+  public clearAllBalls(): void {
+    for (const b of this.balls) {
+      Matter.Composite.remove(this.world, b.body);
+    }
+    this.balls = [];
+  }
+
+  public hasBallInShooter(): boolean {
+    return this.balls.some(
+      (b) => !b.inPlayfield && b.body.position.x > PLAYFIELD_BOUNDS.dividerX + 2
+    );
+  }
+
+  public releasePlunger(): boolean {
+    const shooterBall = this.balls.find(
+      (b) => !b.inPlayfield && b.body.position.x > PLAYFIELD_BOUNDS.dividerX + 2 && b.body.position.y > 700
+    );
+    const power = Math.max(0.45, this.plungerPower);
+    this.plungerCharging = false;
+    this.plungerPower = 0;
+    if (!shooterBall) return false;
+
+    const launchSpeed = 22.5 + power * 7.2;
+    Matter.Body.setVelocity(shooterBall.body, {
+      x: -0.35 + (Math.random() - 0.5) * 0.45,
+      y: -launchSpeed
+    });
+    this.callbacks.onLaunch(power);
+    return true;
+  }
+
+  public nudgeTable(dirX = 0): void {
+    for (const b of this.balls) {
+      if (!b.inPlayfield) continue;
+      Matter.Body.setVelocity(b.body, {
+        x: b.body.velocity.x + (dirX !== 0 ? dirX * 3.4 : (Math.random() - 0.5) * 4.5),
+        y: b.body.velocity.y - 2.6
+      });
+    }
+  }
+
+  public activateZeroG(durationSec: number): void {
+    this.zeroGUntil = Math.max(this.zeroGUntil, this.simTime + durationSec);
+  }
+
+  public isZeroGActive(): boolean {
+    return this.simTime < this.zeroGUntil;
+  }
+
+  public captureBallInWormhole(ball: BallState, x: number, y: number, durationSec = 0.65): void {
+    ball.capturedUntil = this.simTime + durationSec;
+    ball.captureX = x;
+    ball.captureY = y;
+    Matter.Body.setPosition(ball.body, { x, y });
+    Matter.Body.setVelocity(ball.body, { x: 0, y: 0 });
+  }
+
+  private updateFlipperBody(
+    body: Matter.Body,
+    cfg: typeof FLIPPER_CONFIG.left,
+    currentAngle: number,
+    pressed: boolean,
+    subDt: number
+  ): { nextAngle: number; angVel: number } {
+    const restRad = (cfg.restDeg * Math.PI) / 180;
+    const activeRad = (cfg.activeDeg * Math.PI) / 180;
+    const target = pressed ? activeRad : restRad;
+    const speed = pressed ? 24 : 15;
+    const diff = target - currentAngle;
+    const maxStep = speed * subDt;
+    const step = Math.abs(diff) <= maxStep ? diff : Math.sign(diff) * maxStep;
+    const nextAngle = currentAngle + step;
+
+    const half = cfg.length * 0.5;
+    const cx = cfg.pivotX + Math.cos(nextAngle) * half;
+    const cy = cfg.pivotY + Math.sin(nextAngle) * half;
+
+    Matter.Body.setPosition(body, { x: cx, y: cy });
+    Matter.Body.setAngle(body, nextAngle);
+
+    return { nextAngle, angVel: step };
+  }
+
+  public stepFixed(dtSec: number): void {
+    if (this.plungerCharging) {
+      this.plungerPower = Math.min(1, this.plungerPower + dtSec * 1.15);
+    }
+
+    const zeroG = this.simTime < this.zeroGUntil;
+    this.engine.gravity.y = zeroG ? this.baseGravityY * 0.58 : this.baseGravityY;
+
+    const subSteps = 2;
+    const subDt = dtSec / subSteps;
+    const subMs = subDt * 1000;
+
+    for (let s = 0; s < subSteps; s++) {
+      this.simTime += subDt;
+
+      const lf = this.updateFlipperBody(
+        this.leftFlipperBody,
+        FLIPPER_CONFIG.left,
+        this.leftFlipperAngle,
+        this.leftFlipperPressed,
+        subDt
+      );
+      this.leftFlipperAngle = lf.nextAngle;
+      this.leftFlipperAngVel = lf.angVel;
+
+      const rf = this.updateFlipperBody(
+        this.rightFlipperBody,
+        FLIPPER_CONFIG.right,
+        this.rightFlipperAngle,
+        this.rightFlipperPressed,
+        subDt
+      );
+      this.rightFlipperAngle = rf.nextAngle;
+      this.rightFlipperAngVel = rf.angVel;
+
+      for (const b of this.balls) {
+        if (b.capturedUntil > 0) {
+          if (this.simTime < b.capturedUntil) {
+            const angle = this.simTime * 18;
+            Matter.Body.setPosition(b.body, {
+              x: b.captureX + Math.cos(angle) * 4,
+              y: b.captureY + Math.sin(angle) * 4
+            });
+            Matter.Body.setVelocity(b.body, { x: 0, y: 0 });
+          } else {
+            b.capturedUntil = 0;
+            Matter.Body.setVelocity(b.body, { x: -13.5, y: 4.5 });
+          }
+        }
+      }
+
+      Matter.Engine.update(this.engine, subMs);
+
+      for (const b of this.balls) {
+        const pos = b.body.position;
+        const vel = b.body.velocity;
+
+        const spd = Math.hypot(vel.x, vel.y);
+        if (spd > MAX_BALL_SPEED) {
+          const scale = MAX_BALL_SPEED / spd;
+          Matter.Body.setVelocity(b.body, { x: vel.x * scale, y: vel.y * scale });
+        }
+
+        if (!b.inPlayfield && pos.x < PLAYFIELD_BOUNDS.dividerX - BALL_RADIUS - 4) {
+          b.inPlayfield = true;
+          b.body.collisionFilter.mask =
+            CAT_WALL | CAT_BALL | CAT_GATE | CAT_FLIPPER | CAT_BUMPER | CAT_TARGET;
+        }
+
+        if (b.inPlayfield && b.capturedUntil === 0) {
+          for (const z of this.theme.zones) {
+            const dist = Math.hypot(pos.x - z.x, pos.y - z.y);
+            if (dist < z.radius + BALL_RADIUS * 0.5) {
+              const key = z.id + ":" + b.id;
+              const last = this.zoneCooldowns.get(key) ?? -10;
+              if (this.simTime - last > 1.05) {
+                this.zoneCooldowns.set(key, this.simTime);
+                this.callbacks.onZoneTrigger(z, b);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const drained: BallState[] = [];
+    for (const b of this.balls) {
+      const pos = b.body.position;
+
+      const lastPt = b.trail[b.trail.length - 1];
+      if (!lastPt || Math.hypot(pos.x - lastPt.x, pos.y - lastPt.y) > 2.2) {
+        b.trail.push({ x: pos.x, y: pos.y });
+        if (b.trail.length > 26) b.trail.shift();
+      } else if (b.trail.length > 1) {
+        b.trail.shift();
+      }
+
+      if (b.inPlayfield && b.capturedUntil === 0) {
+        b.stuckTimer += dtSec;
+        if (b.stuckTimer >= 0.85) {
+          const moved = Math.hypot(pos.x - b.lastCheckX, pos.y - b.lastCheckY);
+          b.lastCheckX = pos.x;
+          b.lastCheckY = pos.y;
+          b.stuckTimer = 0;
+          if (moved < 13) {
+            const towardCenter = pos.x < PLAYFIELD_BOUNDS.centerX ? 1 : -1;
+            Matter.Body.setVelocity(b.body, {
+              x: towardCenter * (4.8 + Math.random() * 2.2),
+              y: 5.5 + Math.random() * 2.0
+            });
+          }
+        }
+      }
+
+      if (pos.y > PLAYFIELD_BOUNDS.drainY && pos.x < PLAYFIELD_BOUNDS.dividerX) {
+        drained.push(b);
+      }
+    }
+
+    for (const d of drained) {
+      Matter.Composite.remove(this.world, d.body);
+      this.balls = this.balls.filter((x) => x.id !== d.id);
+      this.callbacks.onBallDrained(d.id, this.balls.length);
+    }
+  }
+
+  public dispose(): void {
+    Matter.Events.off(this.engine, "collisionStart");
+    Matter.World.clear(this.world, false);
+    Matter.Engine.clear(this.engine);
+  }
+}
