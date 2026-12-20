@@ -398,10 +398,10 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
     scoreScale: 1_000_000,
     ballSaveSeconds: 12,
     bumpers: [
-      { id: "cb_b1", x: 204, y: 304, radius: 22, color: 0x22ff66, accent: 0xf5c542, score: 25_000_000, shape: "round", label: "LEAF" },
-      { id: "cb_b2", x: 296, y: 304, radius: 22, color: 0xf5c542, accent: 0x22ff66, score: 30_000_000, shape: "cone", label: "GOLD" },
-      { id: "cb_b3", x: 250, y: 382, radius: 24, color: 0x10b981, accent: 0xfbbf24, score: 35_000_000, shape: "round", label: "CHILL" },
-      { id: "cb_b4", x: 368, y: 358, radius: 20, color: 0xf5c542, accent: 0xa855f7, score: 25_000_000, shape: "cone" }
+      { id: "cb_b1", x: 186, y: 274, radius: 21, color: 0x22ff66, accent: 0xf5c542, score: 25_000_000, shape: "round", label: "LEAF" },
+      { id: "cb_b2", x: 286, y: 266, radius: 21, color: 0xf5c542, accent: 0x22ff66, score: 30_000_000, shape: "cone", label: "GOLD" },
+      { id: "cb_b3", x: 244, y: 358, radius: 23, color: 0x10b981, accent: 0xfbbf24, score: 35_000_000, shape: "round", label: "CHILL" },
+      { id: "cb_b4", x: 356, y: 330, radius: 19, color: 0xf5c542, accent: 0xa855f7, score: 25_000_000, shape: "cone" }
     ],
     targets: [
       { id: 1, x: 68, y: 434, angleDeg: 70, width: 34, height: 11, color: 0xf5c542 },
@@ -410,6 +410,17 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
       { id: 4, x: 430, y: 474, angleDeg: -70, width: 34, height: 11, color: 0xf5c542 }
     ],
     rails: [
+      {
+        id: "cb_arch_deflector",
+        points: [
+          { x: 26, y: 286 },
+          { x: 84, y: 338 }
+        ],
+        thickness: 12,
+        color: 0xf5c542,
+        elevated: false,
+        physics: true
+      },
       {
         id: "chill_ramp_left",
         points: [

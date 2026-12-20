@@ -553,7 +553,7 @@ export class PinballPhysics {
     this.plungerPower = 0;
     if (!shooterBall) return false;
 
-    const launchSpeed = 24.5 + power * 7.6;
+    const launchSpeed = 24.5 + power * 6.0;
     Matter.Body.setVelocity(shooterBall.body, {
       x: -0.35 + (Math.random() - 0.5) * 0.45,
       y: -launchSpeed

@@ -288,7 +288,7 @@ export class Pinball3DRenderer {
 
     // 7. Glowing Angled 3D Backglass Header at top of cabinet!
     const backglassGroup = new THREE.Group();
-    backglassGroup.position.set(0, this.theme.id === "chillblazer" ? 2.85 : 2.35, -deckL * 0.5 - 0.55);
+    backglassGroup.position.set(0, this.theme.id === "chillblazer" ? 2.65 : 2.35, -deckL * 0.5 - 0.55);
     backglassGroup.rotation.x = 0.22; // tilted slightly toward viewer for crisp readability
 
     const bgHousing = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.0, 3.85, 0.55), wallMat);
@@ -627,10 +627,11 @@ export class Pinball3DRenderer {
         depthWrite: false
       });
 
-      const center = cfg.pts.map((p) => to3D(p.x, p.y, p.h));
+      // Center tube at p.h + BALL_R_3D so the ball (rendered at BALL_R_3D + b.height) rides dead-center inside the glass tube!
+      const center = cfg.pts.map((p) => to3D(p.x, p.y, p.h + BALL_R_3D));
       const curve = new THREE.CatmullRomCurve3(center, false, "catmullrom", 0.5);
-      const N = 160;
-      const R = 0.33;
+      const N = 140;
+      const R = 0.28;
       this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, N, R, 16, false), glassMat));
 
       const sampled = curve.getSpacedPoints(N);
@@ -673,9 +674,9 @@ export class Pinball3DRenderer {
 
       // Gold mouth ring at ramp entrance
       const p0 = cfg.pts[0];
-      const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(R + 0.045, 0.038, 8, 24), goldMat);
+      const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(R + 0.04, 0.035, 8, 24), goldMat);
       mouthRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangent(0).normalize());
-      mouthRing.position.copy(to3D(p0.x, p0.y, p0.h));
+      mouthRing.position.copy(to3D(p0.x, p0.y, p0.h + BALL_R_3D));
       this.scene.add(mouthRing);
     }
   }
@@ -1066,9 +1067,9 @@ export class Pinball3DRenderer {
 
       this.scene.add(bongGroup);
 
-      // 2. Central Metallic Cosmic Cannon (mid-right at 378, 504 aimed at center cannabis leaf 249, 490)
-      const cannonPos = to3D(378, 504, 0.42);
-      const leafTarget = to3D(249, 490, 0.35);
+      // 2. Central Metallic Cosmic Cannon (mid-right at 336, 536 aimed at center cannabis leaf 249, 504)
+      const cannonPos = to3D(336, 536, 0.42);
+      const leafTarget = to3D(249, 504, 0.35);
       const cannonGroup = new THREE.Group();
       cannonGroup.position.copy(cannonPos);
 
