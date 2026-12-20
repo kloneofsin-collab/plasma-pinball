@@ -382,7 +382,7 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
     id: "chillblazer",
     name: "CHILLBLAZER",
     subtitle: "COSMIC LEAF · KUSH MULTIBALL · CHILL",
-    tagline: "Glass Bong Multiball Lock · Cosmic Ramps · Neon Cannon · Gold Targets",
+    tagline: "Glass Bong Multiball Lock · Cosmic Tunnel · Neon Cannon · Gold Targets",
     storageKey: "chillblazer_pinball_best_v1",
     badgeText: "COSMIC LEAF READY",
     primaryHex: "#22ff66",
@@ -435,26 +435,11 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
         elevated: true,
         physics: false
       },
-      {
-        id: "chill_ramp_right",
-        points: [
-          { x: 386, y: 268 },
-          { x: 418, y: 340 },
-          { x: 388, y: 420 },
-          { x: 420, y: 500 },
-          { x: 400, y: 580 }
-        ],
-        thickness: 11,
-        color: 0x00f0ff,
-        elevated: true,
-        physics: false
-      }
     ],
     zones: [
       { id: "cb_bong_lock", kind: "bong", label: "BONG LOCK", x: 112, y: 294, radius: 32, color: 0x22ff66, score: 75_000_000 },
       { id: "cb_leaf_core", kind: "core", label: "COSMIC LEAF", x: 249, y: 504, radius: 34, color: 0x22ff66, score: 60_000_000 },
-      { id: "cb_ramp_l", kind: "ramp", label: "PURPLE RAMP", x: 96, y: 392, radius: 24, color: 0xc026d3, score: 45_000_000 },
-      { id: "cb_ramp_r", kind: "loop", label: "CYAN RAMP", x: 402, y: 392, radius: 24, color: 0x00f0ff, score: 45_000_000 }
+      { id: "cb_tunnel", kind: "ramp", label: "COSMIC TUNNEL", x: 100, y: 592, radius: 22, color: 0xc026d3, score: 45_000_000 }
     ],
     createAudio: createChillBlazerAudioAdapter
   }

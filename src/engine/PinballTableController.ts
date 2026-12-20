@@ -107,7 +107,7 @@ export class PinballTableController {
         this.physics.clearAllBalls();
         this.ballSaveRemaining = 30;
         this.gameOver = false;
-        const x = side === "left" ? 78 : 420;
+        const x = this.theme.id === "chillblazer" ? 96 : side === "left" ? 78 : 420;
         this.physics.spawnBallInPlayfield(x, 720, 0, -17);
       },
       restitutionInfo: () => this.physics.getRestitutionInfo(),

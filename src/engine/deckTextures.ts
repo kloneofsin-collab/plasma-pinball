@@ -625,30 +625,28 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
       0.75
     );
   } else if (theme.id === "chillblazer") {
-    // Swirling purple & cyan glowing cosmic ramp guide paths
+    // Single swirling purple -> cyan Cosmic Tunnel guide path on the deck
     drawNeonPath(
       [
-        { x: 112, y: 268 },
-        { x: 74, y: 368 },
-        { x: 96, y: 520 },
-        { x: 78, y: 656 },
-        { x: 158, y: 748 }
+        { x: 168, y: 736 },
+        { x: 118, y: 690 },
+        { x: 96, y: 648 },
+        { x: 88, y: 560 },
+        { x: 94, y: 460 },
+        { x: 92, y: 392 },
+        { x: 118, y: 342 },
+        { x: 168, y: 320 },
+        { x: 230, y: 318 },
+        { x: 292, y: 324 },
+        { x: 346, y: 344 },
+        { x: 384, y: 384 },
+        { x: 396, y: 436 },
+        { x: 380, y: 488 },
+        { x: 336, y: 536 }
       ],
       "#a855f7",
-      9,
-      0.75
-    );
-    drawNeonPath(
-      [
-        { x: 386, y: 268 },
-        { x: 416, y: 368 },
-        { x: 400, y: 520 },
-        { x: 420, y: 656 },
-        { x: 340, y: 748 }
-      ],
-      "#00f0ff",
-      9,
-      0.75
+      7,
+      0.6
     );
 
     // Large glowing neon-green cannabis leaf centerpiece at (249, 504)!
@@ -697,8 +695,7 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
         target.restore();
       }
     };
-    drawGoldArrow(102, 682, -0.22); // left purple ramp
-    drawGoldArrow(396, 682, 0.22);  // right cyan ramp
+    drawGoldArrow(112, 700, -0.42); // single Cosmic Tunnel mouth
     drawGoldArrow(148, 366, -0.52); // upper-left bong lock
     drawGoldArrow(249, 640, 0);     // center cosmic leaf shot
   } else {
