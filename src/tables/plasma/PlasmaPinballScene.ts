@@ -24,6 +24,7 @@ import {
   WORMHOLE_POS
 } from "./tableConfig";
 import { createPlasmaTextures } from "./textures";
+import { returnToHub } from "../../TableSelectScene";
 
 type GamePhase = "title" | "playing" | "gameover";
 
@@ -141,12 +142,71 @@ export class PlasmaPinballScene extends Phaser.Scene {
   private keyLaunch = false;
   private fullscreenBtnText!: Phaser.GameObjects.Text;
   private fullscreenRequestedOnce = false;
+  private onCollisionStartBound: ((event: Phaser.Physics.Matter.Events.CollisionStartEvent) => void) | null = null;
 
   constructor() {
     super("PlasmaPinballScene");
   }
 
+  private readonly onFullscreenChange = (): void => this.refreshFullscreenButton();
+  private cleanedUp = false;
+
+  private resetInternalState(): void {
+    this.phase = "title";
+    this.score = 0;
+    this.ballNumber = 1;
+    this.multiplier = 1;
+    this.energyLevel = 3;
+    this.coreCharge = 0;
+    this.targetsHitCount = 0;
+    this.ballSaveRemaining = 0;
+    this.balls = [];
+    this.nextBallId = 1;
+    this.bumpers = [];
+    this.targets = [];
+    this.plungerCharging = false;
+    this.plungerCharge = 0;
+    this.nudgeCooldown = 0;
+    this.sensorCooldowns.clear();
+    this.reactorAngle = 0;
+    this.reactorFlare = 0;
+    this.wormholeAngle = 0;
+    this.corePulse = 0;
+    this.leftSlingFlash = 0;
+    this.rightSlingFlash = 0;
+    this.hyperLoopFlash = [0, 0, 0, 0, 0];
+    this.cascadeFlash = [0, 0, 0];
+    this.quantumBoostFlash = 0;
+    this.ionStrikeFlash = 0;
+    this.tickerText = ">> QUANTUM REACTOR ONLINE <<";
+    this.tickerTimer = 0;
+    this.leftPointerIds.clear();
+    this.rightPointerIds.clear();
+    this.launchPointerIds.clear();
+    this.keyLeft = false;
+    this.keyRight = false;
+    this.keyLaunch = false;
+    this.cleanedUp = false;
+  }
+
+  private handleShutdown(): void {
+    if (this.cleanedUp) return;
+    this.cleanedUp = true;
+    this.scale.off("resize", this.layoutCamera, this);
+    document.removeEventListener("fullscreenchange", this.onFullscreenChange);
+    document.removeEventListener("webkitfullscreenchange", this.onFullscreenChange);
+    if (this.onCollisionStartBound) this.matter.world?.off("collisionstart", this.onCollisionStartBound);
+    this.input.keyboard?.removeAllListeners();
+    this.input.removeAllListeners();
+    this.tweens.killAll();
+    this.time.removeAllEvents();
+    this.balls = [];
+  }
+
   public create(): void {
+    this.resetInternalState();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleShutdown, this);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.handleShutdown, this);
     createPlasmaTextures(this);
     this.loadHighScore();
     this.input.addPointer(3);
@@ -768,8 +828,25 @@ export class PlasmaPinballScene extends Phaser.Scene {
       this.audio.unlock();
       this.toggleFullscreen();
     });
-    document.addEventListener("fullscreenchange", () => this.refreshFullscreenButton());
-    document.addEventListener("webkitfullscreenchange", () => this.refreshFullscreenButton());
+    document.addEventListener("fullscreenchange", this.onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", this.onFullscreenChange);
+
+    // TABLES: return to the arcade hub
+    const tablesZone = this.add
+      .rectangle(62, 26, 76, 24, 0x1e1b4b, 0.9)
+      .setStrokeStyle(1, COLORS.purpleBright, 0.9)
+      .setDepth(40)
+      .setInteractive({ useHandCursor: true });
+    this.add
+      .text(62, 26, "◀ TABLES", {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "10px",
+        fontStyle: "bold",
+        color: "#e9d5ff"
+      })
+      .setOrigin(0.5)
+      .setDepth(41);
+    tablesZone.on("pointerdown", () => returnToHub(this));
 
     muteZone.on("pointerdown", () => {
       this.audio.unlock();
@@ -1080,6 +1157,8 @@ export class PlasmaPinballScene extends Phaser.Scene {
       const py = wp.y;
       // Ignore SFX mute + fullscreen button area
       if (px > 432 && px < 528 && py > 8 && py < 52) return;
+      // Ignore TABLES button area (top-left of backglass)
+      if (px > 18 && px < 106 && py > 8 && py < 52) return;
 
       // Center apron LAUNCH / NUDGE button (x: 188..352, from y 852 to the bottom screen edge)
       const onCenterBtn = px >= 188 && px <= 352 && py >= 852;
@@ -1273,7 +1352,11 @@ export class PlasmaPinballScene extends Phaser.Scene {
   }
 
   private setupCollisions(): void {
-    this.matter.world.on("collisionstart", (event: Phaser.Physics.Matter.Events.CollisionStartEvent) => {
+    this.onCollisionStartBound = (event: Phaser.Physics.Matter.Events.CollisionStartEvent) => this.onCollisionStart(event);
+    this.matter.world.on("collisionstart", this.onCollisionStartBound);
+  }
+
+  private onCollisionStart(event: Phaser.Physics.Matter.Events.CollisionStartEvent): void {
       if (this.phase !== "playing") return;
 
       for (const pair of event.pairs) {
@@ -1294,7 +1377,6 @@ export class PlasmaPinballScene extends Phaser.Scene {
         if (!ballEntity || !other || !other.label) continue;
         this.handleBallCollision(ballEntity, other);
       }
-    });
   }
 
   private handleBallCollision(ball: PinballEntity, other: MatterJS.BodyType): void {

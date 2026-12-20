@@ -1,5 +1,8 @@
 import Phaser from "phaser";
-import { PlasmaPinballScene } from "./PlasmaPinballScene";
+import { TableSelectScene, tableKeyFromUrl } from "./TableSelectScene";
+import { PlasmaPinballScene } from "./tables/plasma/PlasmaPinballScene";
+import { NeonGravityScene } from "./tables/neon-gravity/NeonGravityScene";
+import { QuantumPinballScene } from "./tables/quantum/QuantumPinballScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -8,7 +11,7 @@ const config: Phaser.Types.Core.GameConfig = {
   height: "100%",
   backgroundColor: "#05060c",
   scale: {
-    // Canvas always fills the full viewport; the scene camera frames the 540x960 cabinet.
+    // Canvas always fills the full viewport; each scene frames its own content.
     mode: Phaser.Scale.RESIZE,
     autoCenter: Phaser.Scale.NO_CENTER,
     width: "100%",
@@ -25,7 +28,17 @@ const config: Phaser.Types.Core.GameConfig = {
       constraintIterations: 4
     }
   },
-  scene: [PlasmaPinballScene]
+  scene: [TableSelectScene, PlasmaPinballScene, NeonGravityScene, QuantumPinballScene]
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+(window as unknown as Record<string, unknown>).__ARCADE_GAME__ = game;
+
+// Optional deep link: #plasma, #neon-gravity, #quantum (or ?table=...)
+const direct = tableKeyFromUrl();
+if (direct) {
+  game.events.once(Phaser.Core.Events.READY, () => {
+    game.scene.stop("TableSelectScene");
+    game.scene.start(direct);
+  });
+}
