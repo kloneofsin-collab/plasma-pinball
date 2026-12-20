@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PLAYFIELD_BOUNDS, PLAYFIELD_WIDTH } from "../tables/tableConfigs";
 import type { TableTheme } from "../types";
+import chillblazerRefUrl from "../assets/chillblazer-ref.jpg";
 
 export const DECK_MIN_Y = 186;
 export const DECK_MAX_Y = 884;
@@ -39,6 +40,150 @@ export function createBlueHaloTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function drawCannabisLeaf(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  fill: string,
+  stroke: string,
+  glowBlur = 18
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.shadowColor = stroke;
+  ctx.shadowBlur = glowBlur;
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = Math.max(1.5, scale * 0.03);
+  ctx.lineJoin = "round";
+
+  // 7 iconic slender pointed blades radiating from base
+  const blades: [number, number, number][] = [
+    [0, 1.0, 0.17],
+    [-0.48, 0.84, 0.15],
+    [0.48, 0.84, 0.15],
+    [-0.96, 0.64, 0.13],
+    [0.96, 0.64, 0.13],
+    [-1.44, 0.38, 0.10],
+    [1.44, 0.38, 0.10]
+  ];
+
+  for (const [angle, lenFactor, widthFactor] of blades) {
+    ctx.save();
+    ctx.rotate(angle);
+    const L = scale * lenFactor;
+    const W = scale * widthFactor;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-W, -L * 0.42, 0, -L);
+    ctx.quadraticCurveTo(W, -L * 0.42, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central vein highlight
+    ctx.beginPath();
+    ctx.moveTo(0, -L * 0.08);
+    ctx.lineTo(0, -L * 0.86);
+    ctx.lineWidth = Math.max(1, scale * 0.015);
+    ctx.strokeStyle = "rgba(220, 255, 230, 0.65)";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Stem
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(scale * 0.03, scale * 0.2, -scale * 0.02, scale * 0.36);
+  ctx.lineWidth = Math.max(2, scale * 0.045);
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function createCannabisLeafEmblemTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, size, size);
+  drawCannabisLeaf(ctx, size * 0.5, size * 0.64, 92, "rgba(34, 255, 102, 0.88)", "#7dff9e", 22);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createOrangeDmdTexture(text = "CHILLBLAZER"): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 160;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+
+  // Smoked dark LED panel background
+  ctx.fillStyle = "#0a0502";
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle unlit dot grid across entire panel
+  ctx.fillStyle = "rgba(255, 110, 15, 0.10)";
+  const step = 10;
+  for (let y = 10; y < h - 6; y += step) {
+    for (let x = 10; x < w - 6; x += step) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Render text onto an offscreen mask canvas so we light up exact LED dots!
+  const mask = document.createElement("canvas");
+  mask.width = w;
+  mask.height = h;
+  const mctx = mask.getContext("2d")!;
+  mctx.fillStyle = "#000";
+  mctx.fillRect(0, 0, w, h);
+  mctx.fillStyle = "#fff";
+  mctx.textAlign = "center";
+  mctx.textBaseline = "middle";
+  mctx.font = "900 104px Orbitron, monospace, sans-serif";
+  mctx.fillText(text, w / 2, h / 2 + 4);
+  const data = mctx.getImageData(0, 0, w, h).data;
+
+  // Draw glowing orange LED dots where text mask is active
+  ctx.save();
+  ctx.shadowColor = "#ff6a00";
+  ctx.shadowBlur = 12;
+  for (let y = 10; y < h - 6; y += step) {
+    for (let x = 10; x < w - 6; x += step) {
+      const idx = (y * w + x) * 4;
+      if (data[idx] > 90) {
+        ctx.fillStyle = "#ff941a";
+        ctx.beginPath();
+        ctx.arc(x, y, 4.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffd699";
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+
+  // Orange LED inner border frame
+  ctx.strokeStyle = "rgba(255, 128, 24, 0.55)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function drawBackglass(theme: TableTheme): THREE.CanvasTexture {
   const w = 1024;
   const h = 384;
@@ -46,6 +191,131 @@ function drawBackglass(theme: TableTheme): THREE.CanvasTexture {
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d")!;
+
+  if (theme.id === "chillblazer") {
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+
+    const paintChillBackglass = (heroImg?: HTMLImageElement) => {
+      // Deep psychedelic cosmic purple & emerald gradient
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, "#120426");
+      bg.addColorStop(0.5, "#081c18");
+      bg.addColorStop(1, "#180630");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Glowing cosmic aura bursts
+      const auraL = ctx.createRadialGradient(w * 0.2, h * 0.5, 10, w * 0.2, h * 0.5, 280);
+      auraL.addColorStop(0, "rgba(168, 85, 247, 0.55)");
+      auraL.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = auraL;
+      ctx.fillRect(0, 0, w, h);
+
+      const auraR = ctx.createRadialGradient(w * 0.8, h * 0.5, 10, w * 0.8, h * 0.5, 280);
+      auraR.addColorStop(0, "rgba(34, 211, 238, 0.42)");
+      auraR.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = auraR;
+      ctx.fillRect(0, 0, w, h);
+
+      const auraC = ctx.createRadialGradient(w * 0.5, h * 0.54, 16, w * 0.5, h * 0.54, 340);
+      auraC.addColorStop(0, "rgba(34, 255, 102, 0.48)");
+      auraC.addColorStop(0.55, "rgba(168, 85, 247, 0.22)");
+      auraC.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = auraC;
+      ctx.fillRect(0, 0, w, h);
+
+      // Side glowing cannabis leaves
+      drawCannabisLeaf(ctx, 136, h * 0.66, 98, "rgba(34, 255, 102, 0.58)", "#22ff66", 18);
+      drawCannabisLeaf(ctx, w - 136, h * 0.66, 98, "rgba(34, 255, 102, 0.58)", "#22ff66", 18);
+
+      // Composite Philip's ChillBlazer cover ref cleanly into the center frame!
+      if (heroImg && heroImg.naturalWidth > 0) {
+        const cropW = heroImg.naturalWidth * 0.86;
+        const cropH = heroImg.naturalHeight * 0.54;
+        const cropX = heroImg.naturalWidth * 0.07;
+        const cropY = heroImg.naturalHeight * 0.28;
+        const dstW = 460;
+        const dstH = 310;
+        const dstX = (w - dstW) * 0.5;
+        const dstY = 66;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(dstX, dstY, dstW, dstH, 26);
+        ctx.clip();
+        ctx.drawImage(heroImg, cropX, cropY, cropW, cropH, dstX, dstY, dstW, dstH);
+        // Subtle vignette so edges blend into cosmic purple/green aura
+        const vig = ctx.createRadialGradient(w * 0.5, dstY + dstH * 0.5, dstW * 0.24, w * 0.5, dstY + dstH * 0.5, dstW * 0.62);
+        vig.addColorStop(0, "rgba(0,0,0,0)");
+        vig.addColorStop(1, "rgba(8, 4, 20, 0.72)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(dstX, dstY, dstW, dstH);
+        ctx.restore();
+
+        // Neon green & gold hero border
+        ctx.save();
+        ctx.strokeStyle = "#22ff66";
+        ctx.shadowColor = "#22ff66";
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(dstX, dstY, dstW, dstH, 26);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Gold & neon-green outer arcade frame
+      ctx.strokeStyle = "#f5c542";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(14, 14, w - 28, h - 28);
+      ctx.strokeStyle = "#22ff66";
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(24, 24, w - 48, h - 48);
+      ctx.globalAlpha = 1;
+
+      // Bold arched neon-green CHILLBLAZER arcade title across top!
+      const title = "CHILLBLAZER";
+      ctx.save();
+      ctx.font = "900 76px Orbitron, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const radius = 980;
+      const arcSpan = 0.66;
+      const baseAngle = -Math.PI / 2;
+      for (let i = 0; i < title.length; i++) {
+        const f = i / (title.length - 1) - 0.5;
+        const a = baseAngle + f * arcSpan;
+        ctx.save();
+        ctx.translate(w * 0.5 + Math.cos(a) * radius, 82 + radius + Math.sin(a) * radius);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.shadowColor = "#22ff66";
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = "#04140a";
+        ctx.strokeText(title[i], 0, 0);
+        const grad = ctx.createLinearGradient(0, -34, 0, 34);
+        grad.addColorStop(0, "#d9ff66");
+        grad.addColorStop(0.5, "#39ff14");
+        grad.addColorStop(1, "#00c853");
+        ctx.fillStyle = grad;
+        ctx.fillText(title[i], 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      tex.needsUpdate = true;
+    };
+
+    paintChillBackglass();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => paintChillBackglass(img);
+    img.src = chillblazerRefUrl;
+    return tex;
+  }
 
   // Rich background gradient
   const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -165,6 +435,11 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
     deckGrad.addColorStop(0, "rgba(236, 72, 153, 0.22)");
     deckGrad.addColorStop(0.55, "rgba(34, 211, 238, 0.10)");
     deckGrad.addColorStop(1, "rgba(4, 5, 12, 0.96)");
+  } else if (theme.id === "chillblazer") {
+    deckGrad.addColorStop(0, "rgba(34, 255, 102, 0.24)");
+    deckGrad.addColorStop(0.38, "rgba(168, 85, 247, 0.22)");
+    deckGrad.addColorStop(0.72, "rgba(34, 211, 238, 0.14)");
+    deckGrad.addColorStop(1, "rgba(6, 4, 18, 0.98)");
   } else {
     deckGrad.addColorStop(0, "rgba(245, 197, 66, 0.18)");
     deckGrad.addColorStop(0.5, "rgba(0, 240, 255, 0.10)");
@@ -197,6 +472,41 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);
       ctx.stroke();
+    }
+  } else if (theme.id === "chillblazer") {
+    // Psychedelic cosmic starfield + swirling purple, cyan, magenta & emerald nebula ribbons
+    for (let i = 0; i < 280; i++) {
+      const sx = (i * 211.7) % w;
+      const sy = (i * 389.3) % h;
+      const sr = (i % 3) + 0.9;
+      const cols = ["rgba(34,255,102,0.55)", "rgba(168,85,247,0.55)", "rgba(34,211,238,0.5)", "rgba(245,197,66,0.55)"];
+      ctx.fillStyle = cols[i % cols.length];
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Swirling cosmic nebula waves
+    const nebulaColors = [
+      "rgba(168, 85, 247, 0.20)",
+      "rgba(34, 211, 238, 0.16)",
+      "rgba(236, 72, 153, 0.15)",
+      "rgba(34, 255, 102, 0.16)"
+    ];
+    for (let n = 0; n < 4; n++) {
+      ctx.save();
+      ctx.strokeStyle = nebulaColors[n];
+      ctx.lineWidth = 42 - n * 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let t = 0; t <= 24; t++) {
+        const f = t / 24;
+        const px = w * (0.15 + 0.7 * (0.5 + 0.42 * Math.sin(f * Math.PI * 2.4 + n * 1.3)));
+        const py = h * (0.08 + f * 0.84);
+        if (t === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
   } else {
     // Quantum cosmic starfield + golden constellation arcs
@@ -314,6 +624,83 @@ export function createDeckTextures(theme: TableTheme): DeckTextureBundle {
       9,
       0.75
     );
+  } else if (theme.id === "chillblazer") {
+    // Swirling purple & cyan glowing cosmic ramp guide paths
+    drawNeonPath(
+      [
+        { x: 112, y: 268 },
+        { x: 74, y: 368 },
+        { x: 96, y: 520 },
+        { x: 78, y: 656 },
+        { x: 158, y: 748 }
+      ],
+      "#a855f7",
+      9,
+      0.75
+    );
+    drawNeonPath(
+      [
+        { x: 386, y: 268 },
+        { x: 416, y: 368 },
+        { x: 400, y: 520 },
+        { x: 420, y: 656 },
+        { x: 340, y: 748 }
+      ],
+      "#00f0ff",
+      9,
+      0.75
+    );
+
+    // Large glowing neon-green cannabis leaf centerpiece at (249, 504)!
+    const leafCx = mapX(249, w);
+    const leafCy = mapY(522, h);
+    for (const [target, alpha] of [[ctx, 0.92], [ectx, 0.82]] as const) {
+      target.save();
+      target.globalAlpha = alpha;
+      drawCannabisLeaf(target, leafCx, leafCy, 152, "rgba(34, 255, 102, 0.52)", "#22ff66", 26);
+      target.restore();
+    }
+
+    // Smaller glowing accent cannabis leaves
+    for (const [lx, ly, ls] of [[150, 616, 42], [348, 616, 42], [249, 254, 48]]) {
+      const ax = mapX(lx, w);
+      const ay = mapY(ly, h);
+      drawCannabisLeaf(ctx, ax, ay, ls, "rgba(34, 255, 102, 0.48)", "#39ff14", 12);
+      drawCannabisLeaf(ectx, ax, ay, ls, "rgba(34, 255, 102, 0.42)", "#39ff14", 12);
+    }
+
+    // Warm golden arrow inserts pointing to ramps and Bong Lock
+    const drawGoldArrow = (x: number, y: number, angleRad: number) => {
+      const px = mapX(x, w);
+      const py = mapY(y, h);
+      for (const [target, alpha] of [[ctx, 0.95], [ectx, 0.82]] as const) {
+        target.save();
+        target.translate(px, py);
+        target.rotate(angleRad);
+        target.globalAlpha = alpha;
+        target.fillStyle = "#f5c542";
+        target.strokeStyle = "#fff3b0";
+        target.lineWidth = 3;
+        target.shadowColor = "#f5c542";
+        target.shadowBlur = 14;
+        target.beginPath();
+        target.moveTo(0, -24);
+        target.lineTo(18, 10);
+        target.lineTo(7, 10);
+        target.lineTo(7, 22);
+        target.lineTo(-7, 22);
+        target.lineTo(-7, 10);
+        target.lineTo(-18, 10);
+        target.closePath();
+        target.fill();
+        target.stroke();
+        target.restore();
+      }
+    };
+    drawGoldArrow(102, 682, -0.22); // left purple ramp
+    drawGoldArrow(396, 682, 0.22);  // right cyan ramp
+    drawGoldArrow(148, 366, -0.52); // upper-left bong lock
+    drawGoldArrow(249, 640, 0);     // center cosmic leaf shot
   } else {
     // Quantum gold & cyan S-curve tracks
     drawNeonPath(

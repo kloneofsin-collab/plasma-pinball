@@ -11,7 +11,7 @@ export interface RampPoint {
 }
 
 export interface QuantumRampDef {
-  id: "quantum_ramp" | "superposition_loop";
+  id: string;
   side: "left" | "right";
   label: string;
   mouth: { x: number; y: number };

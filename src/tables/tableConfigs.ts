@@ -1,6 +1,7 @@
 import { PlasmaAudio } from "./plasma/audio";
 import { NeonGravityAudio } from "./neon-gravity/ngAudio";
 import { QuantumAudio } from "./quantum/audio";
+import { ChillBlazerAudio } from "./chillblazer/audio";
 import type { TableAudioAdapter, TableId, TableTheme, ZoneDef } from "../types";
 
 export const PLAYFIELD_WIDTH = 540;
@@ -113,6 +114,30 @@ function createQuantumAudioAdapter(): TableAudioAdapter {
     },
     plungerLaunch: (p) => a.plungerLaunch(p),
     multiball: () => a.collapseMultiball(),
+    ballSave: () => a.ballSave(),
+    drain: () => a.drain(),
+    nudge: () => a.nudge()
+  };
+}
+
+function createChillBlazerAudioAdapter(): TableAudioAdapter {
+  const a = new ChillBlazerAudio();
+  return {
+    unlock: () => a.unlock(),
+    toggleMute: () => a.toggleMute(),
+    isMuted: () => a.isMuted(),
+    flipperUp: () => a.flipperUp(),
+    flipperDown: () => a.flipperDown(),
+    bumperHit: (i) => a.bumperHit(i),
+    slingshotHit: () => a.slingshotHit(),
+    targetHit: (c) => a.targetHit(c),
+    zoneHit: (kind: ZoneDef["kind"]) => {
+      if (kind === "bong") a.bongLockChime();
+      else if (kind === "ramp" || kind === "loop") a.cosmicRampWhoosh();
+      else a.cannonBeam();
+    },
+    plungerLaunch: (p) => a.plungerLaunch(p),
+    multiball: () => a.multiball(),
     ballSave: () => a.ballSave(),
     drain: () => a.drain(),
     nudge: () => a.nudge()
@@ -351,10 +376,80 @@ export const TABLE_THEMES: Record<TableId, TableTheme> = {
       { id: "q_collapse", kind: "collapse", label: "COLLAPSE WELL", x: 249, y: 588, radius: 36, color: 0xf5c542, score: 85_000_000 }
     ],
     createAudio: createQuantumAudioAdapter
+  },
+
+  chillblazer: {
+    id: "chillblazer",
+    name: "CHILLBLAZER",
+    subtitle: "COSMIC LEAF · KUSH MULTIBALL · CHILL",
+    tagline: "Glass Bong Multiball Lock · Cosmic Ramps · Neon Cannon · Gold Targets",
+    storageKey: "chillblazer_pinball_best_v1",
+    badgeText: "COSMIC LEAF READY",
+    primaryHex: "#22ff66",
+    secondaryHex: "#a855f7",
+    accentHex: "#f5c542",
+    primaryColor: 0x22ff66,
+    secondaryColor: 0xa855f7,
+    accentColor: 0xf5c542,
+    cabinetColor: 0x0b0816,
+    trimColor: 0xf5c542,
+    trimMetalness: 0.9,
+    deckBg: "#060412",
+    scoreScale: 1_000_000,
+    ballSaveSeconds: 12,
+    bumpers: [
+      { id: "cb_b1", x: 204, y: 304, radius: 22, color: 0x22ff66, accent: 0xf5c542, score: 25_000_000, shape: "round", label: "LEAF" },
+      { id: "cb_b2", x: 296, y: 304, radius: 22, color: 0xf5c542, accent: 0x22ff66, score: 30_000_000, shape: "cone", label: "GOLD" },
+      { id: "cb_b3", x: 250, y: 382, radius: 24, color: 0x10b981, accent: 0xfbbf24, score: 35_000_000, shape: "round", label: "CHILL" },
+      { id: "cb_b4", x: 368, y: 358, radius: 20, color: 0xf5c542, accent: 0xa855f7, score: 25_000_000, shape: "cone" }
+    ],
+    targets: [
+      { id: 1, x: 68, y: 434, angleDeg: 70, width: 34, height: 11, color: 0xf5c542 },
+      { id: 2, x: 68, y: 488, angleDeg: 70, width: 34, height: 11, color: 0xf5c542 },
+      { id: 3, x: 430, y: 420, angleDeg: -70, width: 34, height: 11, color: 0xf5c542 },
+      { id: 4, x: 430, y: 474, angleDeg: -70, width: 34, height: 11, color: 0xf5c542 }
+    ],
+    rails: [
+      {
+        id: "chill_ramp_left",
+        points: [
+          { x: 110, y: 268 },
+          { x: 78, y: 340 },
+          { x: 108, y: 420 },
+          { x: 76, y: 500 },
+          { x: 96, y: 580 }
+        ],
+        thickness: 11,
+        color: 0xa855f7,
+        elevated: true,
+        physics: false
+      },
+      {
+        id: "chill_ramp_right",
+        points: [
+          { x: 386, y: 268 },
+          { x: 418, y: 340 },
+          { x: 388, y: 420 },
+          { x: 420, y: 500 },
+          { x: 400, y: 580 }
+        ],
+        thickness: 11,
+        color: 0x00f0ff,
+        elevated: true,
+        physics: false
+      }
+    ],
+    zones: [
+      { id: "cb_bong_lock", kind: "bong", label: "BONG LOCK", x: 112, y: 294, radius: 32, color: 0x22ff66, score: 75_000_000 },
+      { id: "cb_leaf_core", kind: "core", label: "COSMIC LEAF", x: 249, y: 504, radius: 34, color: 0x22ff66, score: 60_000_000 },
+      { id: "cb_ramp_l", kind: "ramp", label: "PURPLE RAMP", x: 96, y: 392, radius: 24, color: 0xc026d3, score: 45_000_000 },
+      { id: "cb_ramp_r", kind: "loop", label: "CYAN RAMP", x: 402, y: 392, radius: 24, color: 0x00f0ff, score: 45_000_000 }
+    ],
+    createAudio: createChillBlazerAudioAdapter
   }
 };
 
-export const TABLE_ORDER: TableId[] = ["plasma", "neon-gravity", "quantum"];
+export const TABLE_ORDER: TableId[] = ["plasma", "neon-gravity", "quantum", "chillblazer"];
 
 export function getSavedBestScore(tableId: TableId): number {
   try {

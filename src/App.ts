@@ -11,7 +11,7 @@ export function parseTableFromUrl(): TableId | null {
   const hash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
   const q = new URLSearchParams(window.location.search).get("table")?.trim().toLowerCase() ?? "";
   const val = hash || q;
-  if (val === "plasma" || val === "neon-gravity" || val === "quantum") return val;
+  if (val === "plasma" || val === "neon-gravity" || val === "quantum" || val === "chillblazer") return val;
   return null;
 }
 

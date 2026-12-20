@@ -1,4 +1,4 @@
-export type TableId = "plasma" | "neon-gravity" | "quantum";
+export type TableId = "plasma" | "neon-gravity" | "quantum" | "chillblazer";
 export type CameraMode = "3d" | "high";
 
 export interface BumperDef {
@@ -9,7 +9,7 @@ export interface BumperDef {
   color: number;
   accent: number;
   score: number;
-  shape: "round" | "hex" | "orb";
+  shape: "round" | "hex" | "orb" | "cone";
   label?: string;
 }
 
@@ -34,7 +34,7 @@ export interface RailDef {
 
 export interface ZoneDef {
   id: string;
-  kind: "boost" | "wormhole" | "core" | "zerog" | "gate" | "collapse" | "loop" | "ramp";
+  kind: "boost" | "wormhole" | "core" | "zerog" | "gate" | "collapse" | "loop" | "ramp" | "bong";
   label: string;
   x: number;
   y: number;

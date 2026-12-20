@@ -85,6 +85,7 @@ export class PinballTableController {
           trailLen: b.trail.length,
           riding: Boolean(b.ride),
           gold: Boolean(b.gold),
+          green: Boolean(b.green),
           height: Number(b.height.toFixed(3))
         }))
       }),
@@ -106,7 +107,7 @@ export class PinballTableController {
         this.physics.clearAllBalls();
         this.ballSaveRemaining = 30;
         this.gameOver = false;
-        const x = side === "left" ? 96 : 402;
+        const x = side === "left" ? 78 : 420;
         this.physics.spawnBallInPlayfield(x, 720, 0, -17);
       },
       restitutionInfo: () => this.physics.getRestitutionInfo(),
@@ -121,6 +122,7 @@ export class PinballTableController {
         this.physics.leftFlipperPressed = l;
         this.physics.rightFlipperPressed = r;
       },
+      cannonFlashes: () => this.view.getCannonFlashCount(),
       stepSim: (frames: number) => {
         const dt = 1 / 60;
         for (let i = 0; i < frames; i++) {
@@ -215,10 +217,17 @@ export class PinballTableController {
   }
 
   private handleRampComplete(label: string): void {
-    if (this.theme.id !== "quantum") return;
-    this.setEvent(label + " RUN COMPLETE! GOLD MULTIBALL!", 3.0);
-    this.triggerMultiball();
-    this.emitHud();
+    if (this.theme.id === "quantum") {
+      this.setEvent(label + " RUN COMPLETE! GOLD MULTIBALL!", 3.0);
+      this.triggerMultiball();
+      this.emitHud();
+    } else if (this.theme.id === "chillblazer") {
+      this.multiplier = Math.min(8, this.multiplier + 1);
+      this.addScore(this.theme.scoreScale * 80);
+      this.view.triggerCosmicCannon();
+      this.setEvent(label + " COMPLETE! COSMIC CANNON!", 2.8);
+      this.emitHud();
+    }
   }
 
   private handleZoneTrigger(zone: ZoneDef, ball: BallState): void {
@@ -248,6 +257,11 @@ export class PinballTableController {
     } else if (zone.kind === "gate") {
       this.multiplier = Math.min(8, this.multiplier + 1);
       this.setEvent("ENTANGLED GATE " + this.multiplier + "X!");
+    } else if (zone.kind === "bong") {
+      this.view.triggerBongPulse();
+      this.view.triggerCosmicCannon();
+      this.setEvent("COSMIC KUSH MULTIBALL!", 3.2);
+      this.triggerMultiball();
     } else if (zone.kind === "collapse") {
       this.setEvent("COLLAPSE WELL GOLD MULTIBALL!", 3.0);
       this.triggerMultiball();
@@ -262,15 +276,19 @@ export class PinballTableController {
   }
 
   private triggerMultiball(): void {
-    const maxBalls = this.theme.id === "quantum" ? 4 : 3;
+    const maxBalls = this.theme.id === "quantum" || this.theme.id === "chillblazer" ? 4 : 3;
     if (this.physics.balls.length >= maxBalls) return;
     this.multiballCooldown = 10;
     this.audio.multiball();
     this.view.addCameraShake(0.18);
-    this.view.spawnSparks(PLAYFIELD_BOUNDS.centerX, 460, this.theme.secondaryColor, 26);
+    this.view.spawnSparks(PLAYFIELD_BOUNDS.centerX, 460, this.theme.primaryColor, 26);
+    if (this.theme.id === "chillblazer") {
+      this.view.triggerCosmicCannon();
+    }
 
     const toSpawn = Math.min(maxBalls - 1, maxBalls - this.physics.balls.length);
     const gold = this.theme.id === "quantum";
+    const green = this.theme.id === "chillblazer";
     const vxs = [-6.5, 6.5, 0];
     for (let i = 0; i < toSpawn; i++) {
       this.physics.spawnBallInPlayfield(
@@ -278,7 +296,8 @@ export class PinballTableController {
         440 + (i === 2 ? -40 : 0),
         vxs[i],
         i === 2 ? -12 : -9.5,
-        gold
+        gold,
+        green
       );
     }
   }

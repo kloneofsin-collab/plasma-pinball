@@ -7,6 +7,7 @@ import {
 } from "../tables/tableConfigs";
 import type { TableTheme, ZoneDef } from "../types";
 import { QUANTUM_RAMPS, RAMP_ENTRY_MIN_UP_SPEED, type QuantumRampDef } from "../tables/quantumRamps";
+import { CHILLBLAZER_RAMPS } from "../tables/chillblazerRamps";
 
 const CAT_WALL = 0x0001;
 export const SHOOTER_DIVIDER_TOP_Y = 304;
@@ -36,6 +37,7 @@ export interface BallState {
   ride: RampRide | null;
   rideCooldownUntil: number;
   gold: boolean; // Quantum multiball extras render as warm metallic gold
+  green: boolean; // ChillBlazer multiball extras render as glowing neon green
   height: number; // height above deck in 3D units (0 = rolling on deck)
   savedMask: number;
   zoneIgnoreUntil: number;
@@ -475,6 +477,7 @@ export class PinballPhysics {
       ride: null,
       rideCooldownUntil: 0,
       gold: false,
+      green: false,
       height: 0,
       savedMask: 0,
       zoneIgnoreUntil: 0,
@@ -485,7 +488,7 @@ export class PinballPhysics {
     return state;
   }
 
-  public spawnBallInPlayfield(x: number, y: number, vx = 0, vy = 0, gold = false): BallState {
+  public spawnBallInPlayfield(x: number, y: number, vx = 0, vy = 0, gold = false, green = false): BallState {
     const id = this.nextBallId++;
     const body = Matter.Bodies.circle(x, y, BALL_RADIUS, {
       label: "ball:" + id,
@@ -515,6 +518,7 @@ export class PinballPhysics {
       ride: null,
       rideCooldownUntil: 0,
       gold: false,
+      green: false,
       height: 0,
       savedMask: 0,
       zoneIgnoreUntil: 0,
@@ -522,6 +526,7 @@ export class PinballPhysics {
       ejectVx: 0
     };
     state.gold = gold;
+    state.green = green;
     this.balls.push(state);
     return state;
   }
@@ -777,10 +782,16 @@ export class PinballPhysics {
           this.advanceRampRide(b, subDt);
           continue;
         }
-        if (this.theme.id === "quantum" && b.inPlayfield && b.capturedUntil === 0 && this.simTime > b.rideCooldownUntil) {
+        const tableRamps =
+          this.theme.id === "quantum"
+            ? QUANTUM_RAMPS
+            : this.theme.id === "chillblazer"
+              ? CHILLBLAZER_RAMPS
+              : null;
+        if (tableRamps && b.inPlayfield && b.capturedUntil === 0 && this.simTime > b.rideCooldownUntil) {
           const v = b.body.velocity;
           if (v.y < -RAMP_ENTRY_MIN_UP_SPEED && Math.abs(v.y) > Math.abs(v.x) * 0.55) {
-            for (const ramp of QUANTUM_RAMPS) {
+            for (const ramp of tableRamps) {
               if (Math.hypot(b.body.position.x - ramp.mouth.x, b.body.position.y - ramp.mouth.y) < ramp.mouthRadius) {
                 this.startRampRide(b, ramp);
                 break;
